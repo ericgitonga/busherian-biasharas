@@ -1087,7 +1087,6 @@ final class Database
                 );
                 CREATE INDEX IF NOT EXISTS idx_recs_biz ON business_recommendations(business_id);
                 CREATE INDEX IF NOT EXISTS idx_recs_token ON business_recommendations(visitor_token);
-                CREATE INDEX IF NOT EXISTS idx_recs_owner ON business_recommendations(owner_id);
             ");
         } elseif ($driver === 'mysql') {
             $pdo->exec("
@@ -1122,8 +1121,8 @@ final class Database
             }
             if (!isset($cols['owner_id'])) {
                 $pdo->exec("ALTER TABLE business_recommendations ADD COLUMN owner_id INTEGER NULL");
-                $pdo->exec("CREATE INDEX IF NOT EXISTS idx_recs_owner ON business_recommendations(owner_id)");
             }
+            $pdo->exec("CREATE INDEX IF NOT EXISTS idx_recs_owner ON business_recommendations(owner_id)");
             if (!isset($cols['is_verified_alumnus'])) {
                 $pdo->exec("ALTER TABLE business_recommendations ADD COLUMN is_verified_alumnus INTEGER NOT NULL DEFAULT 0");
             }
