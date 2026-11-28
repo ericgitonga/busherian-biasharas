@@ -6529,7 +6529,7 @@ assertTrue(
 // 73b (#515): OwnerAuth badge tiers — independently vetted (tier 2) vs self-attested alumni member (tier 1)
 $vettedOwner73 = OwnerAuth::upsertOwner($pdo, 'vetted73@busherian.co.ke', 'Vetted Owner 73');
 $vettedOwner73Id = (int)$vettedOwner73['id'];
-$dummyBizStmt73 = $pdo->prepare("INSERT INTO businesses (name, slug, tagline, description, school_badge, sector_id, specialty_id, service_mode, city_county, operating_hours_json, phone_primary, status) VALUES ('Vetted Biashara 73', 'vetted-biashara-73', 'Tag', 'Desc', 'AHS', 1, 1, 'in_person', 'Nairobi', '{}', '+254722000073', 'approved')");
+$dummyBizStmt73 = $pdo->prepare("INSERT INTO businesses (name, slug, tagline, description, school_badge, sector_id, specialty_id, service_mode, city_county, operating_hours_json, phone_primary, status) VALUES ('Vetted Biashara 73', 'vetted-biashara-73', 'Tag', 'Desc', 'AHS', 1, 1, 'physical', 'Nairobi', '{}', '+254722000073', 'approved')");
 $dummyBizStmt73->execute();
 $dummyBiz73Id = (int)$pdo->lastInsertId();
 OwnerAuth::linkOwnerToBusiness($pdo, $vettedOwner73Id, $dummyBiz73Id, 'approved_onboarding');
