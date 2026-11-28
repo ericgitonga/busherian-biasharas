@@ -9,7 +9,7 @@ use RuntimeException;
 
 final class Database
 {
-    public const SCHEMA_INIT_VERSION = '2026-11-v43-alumni-profiles';
+    public const SCHEMA_INIT_VERSION = '2026-11-v44-recommendation-owners';
     private static ?PDO $pdo = null;
     private static bool $envLoaded = false;
     private static string $activeDriver = 'sqlite';
@@ -1075,6 +1075,7 @@ final class Database
                 CREATE TABLE IF NOT EXISTS business_recommendations (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     business_id INTEGER NOT NULL,
+                    owner_id INTEGER NULL REFERENCES business_owners(id) ON DELETE SET NULL,
                     recommender_name TEXT NOT NULL,
                     recommender_school TEXT NOT NULL,
                     recommender_year INTEGER NULL,
@@ -1086,12 +1087,14 @@ final class Database
                 );
                 CREATE INDEX IF NOT EXISTS idx_recs_biz ON business_recommendations(business_id);
                 CREATE INDEX IF NOT EXISTS idx_recs_token ON business_recommendations(visitor_token);
+                CREATE INDEX IF NOT EXISTS idx_recs_owner ON business_recommendations(owner_id);
             ");
         } elseif ($driver === 'mysql') {
             $pdo->exec("
                 CREATE TABLE IF NOT EXISTS business_recommendations (
                     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
                     business_id INT UNSIGNED NOT NULL,
+                    owner_id INT UNSIGNED NULL,
                     recommender_name VARCHAR(120) NOT NULL,
                     recommender_school VARCHAR(32) NOT NULL,
                     recommender_year SMALLINT UNSIGNED NULL,
@@ -1101,20 +1104,25 @@ final class Database
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE KEY uniq_biz_visitor (business_id, visitor_token),
                     INDEX idx_recs_biz (business_id),
-                    INDEX idx_recs_token (visitor_token)
+                    INDEX idx_recs_token (visitor_token),
+                    INDEX idx_recs_owner (owner_id)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
         }
         self::ensureRecommendationConsentColumns($pdo, $driver);
     }
 
-    private static function ensureRecommendationConsentColumns(PDO $pdo, string $driver): void
+    public static function ensureRecommendationConsentColumns(PDO $pdo, string $driver): void
     {
         $cols = [];
         if ($driver === 'sqlite') {
             $stmt = $pdo->query("PRAGMA table_info(business_recommendations)");
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 $cols[strtolower($row['name'])] = true;
+            }
+            if (!isset($cols['owner_id'])) {
+                $pdo->exec("ALTER TABLE business_recommendations ADD COLUMN owner_id INTEGER NULL");
+                $pdo->exec("CREATE INDEX IF NOT EXISTS idx_recs_owner ON business_recommendations(owner_id)");
             }
             if (!isset($cols['is_verified_alumnus'])) {
                 $pdo->exec("ALTER TABLE business_recommendations ADD COLUMN is_verified_alumnus INTEGER NOT NULL DEFAULT 0");
@@ -1126,6 +1134,10 @@ final class Database
             $stmt = $pdo->query("SHOW COLUMNS FROM business_recommendations");
             while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
                 $cols[strtolower($row['Field'])] = true;
+            }
+            if (!isset($cols['owner_id'])) {
+                $pdo->exec("ALTER TABLE business_recommendations ADD COLUMN owner_id INT UNSIGNED NULL AFTER business_id");
+                $pdo->exec("ALTER TABLE business_recommendations ADD INDEX idx_recs_owner (owner_id)");
             }
             if (!isset($cols['is_verified_alumnus'])) {
                 $pdo->exec("ALTER TABLE business_recommendations ADD COLUMN is_verified_alumnus TINYINT(1) NOT NULL DEFAULT 0 AFTER visitor_token");
