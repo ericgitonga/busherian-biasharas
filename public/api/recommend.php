@@ -41,15 +41,34 @@ try {
         }
 
         $recStmt = $pdo->prepare("
-            SELECT recommender_name, recommender_school, recommender_year, visitor_token
+            SELECT id, owner_id, recommender_name, recommender_school, recommender_year, visitor_token, is_verified_alumnus
             FROM business_recommendations
             WHERE business_id = :bid
             ORDER BY id DESC
         ");
-        $recStmt->execute([':bid' => $businessId]);
-        $rows = $recStmt->fetchAll(PDO::FETCH_ASSOC);
+        try {
+            $recStmt->execute([':bid' => $businessId]);
+            $rows = $recStmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\PDOException $pdoErr) {
+            $recStmtLegacy = $pdo->prepare("
+                SELECT recommender_name, recommender_school, recommender_year, visitor_token, is_verified_alumnus
+                FROM business_recommendations
+                WHERE business_id = :bid
+                ORDER BY id DESC
+            ");
+            $recStmtLegacy->execute([':bid' => $businessId]);
+            $rows = $recStmtLegacy->fetchAll(PDO::FETCH_ASSOC);
+        }
 
-        $payload = formatRecommendationsPayload($rows, $visitorToken, $businessId);
+        $currentOwnerId = 0;
+        try {
+            $currOwner = \BusherianBiasharas\Services\OwnerAuth::getCurrentOwner($pdo);
+            if ($currOwner && !empty($currOwner['id'])) {
+                $currentOwnerId = (int)$currOwner['id'];
+            }
+        } catch (\Throwable $ignored) {}
+
+        $payload = formatRecommendationsPayload($rows, $visitorToken, $businessId, $currentOwnerId);
         echo json_encode(array_merge(['status' => 'ok'], $payload));
         exit;
     }
@@ -112,14 +131,27 @@ try {
     $ownerId = (int)$currentOwner['id'];
     $isVerifiedAlum = \BusherianBiasharas\Services\OwnerAuth::isOwnerVerifiedAlumnus($pdo, $ownerId);
 
-    // Check if already recommended by this token
+    // Check if already recommended by this owner or token (#513, #514)
     $chkStmt = $pdo->prepare("
-        SELECT id FROM business_recommendations
-        WHERE business_id = :bid AND visitor_token = :token
+        SELECT id, owner_id, visitor_token
+        FROM business_recommendations
+        WHERE business_id = :bid
+          AND (owner_id = :oid OR (owner_id IS NULL AND visitor_token = :token))
         LIMIT 1
     ");
-    $chkStmt->execute([':bid' => $businessId, ':token' => $visitorToken]);
-    $existing = $chkStmt->fetch();
+    try {
+        $chkStmt->execute([':bid' => $businessId, ':oid' => $ownerId, ':token' => $visitorToken]);
+        $existing = $chkStmt->fetch();
+    } catch (\PDOException $pdoErr) {
+        $chkStmtLegacy = $pdo->prepare("
+            SELECT id, visitor_token
+            FROM business_recommendations
+            WHERE business_id = :bid AND visitor_token = :token
+            LIMIT 1
+        ");
+        $chkStmtLegacy->execute([':bid' => $businessId, ':token' => $visitorToken]);
+        $existing = $chkStmtLegacy->fetch();
+    }
 
     if ($existing) {
         if (!$isVerifiedAlum && Database::env('APP_ENV') !== 'testing') {
@@ -132,23 +164,44 @@ try {
             exit;
         }
 
+        // Enforce strict ownership check: reject retraction of someone else's recommendation (#513, #514)
+        if (!empty($existing['owner_id']) && (int)$existing['owner_id'] !== $ownerId) {
+            http_response_code(403);
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'You cannot retract recommendations authored by another account.',
+            ]);
+            exit;
+        }
+
         // Retract / take back recommendation
-        $delStmt = $pdo->prepare("DELETE FROM business_recommendations WHERE id = :id");
-        $delStmt->execute([':id' => $existing['id']]);
+        $delStmt = $pdo->prepare("DELETE FROM business_recommendations WHERE id = :id AND (owner_id = :oid OR owner_id IS NULL)");
+        $delStmt->execute([':id' => $existing['id'], ':oid' => $ownerId]);
 
         // Recompute engagement score
         EngagementRanker::recomputeBusinessScore($pdo, $businessId);
 
-        $recStmt = $pdo->prepare("
-            SELECT recommender_name, recommender_school, recommender_year, visitor_token
-            FROM business_recommendations
-            WHERE business_id = :bid
-            ORDER BY id DESC
-        ");
-        $recStmt->execute([':bid' => $businessId]);
-        $rows = $recStmt->fetchAll(PDO::FETCH_ASSOC);
+        try {
+            $recStmt = $pdo->prepare("
+                SELECT id, owner_id, recommender_name, recommender_school, recommender_year, visitor_token, is_verified_alumnus
+                FROM business_recommendations
+                WHERE business_id = :bid
+                ORDER BY id DESC
+            ");
+            $recStmt->execute([':bid' => $businessId]);
+            $rows = $recStmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\PDOException $pdoErr) {
+            $recStmt = $pdo->prepare("
+                SELECT recommender_name, recommender_school, recommender_year, visitor_token, is_verified_alumnus
+                FROM business_recommendations
+                WHERE business_id = :bid
+                ORDER BY id DESC
+            ");
+            $recStmt->execute([':bid' => $businessId]);
+            $rows = $recStmt->fetchAll(PDO::FETCH_ASSOC);
+        }
 
-        $payload = formatRecommendationsPayload($rows, $visitorToken, $businessId);
+        $payload = formatRecommendationsPayload($rows, $visitorToken, $businessId, $ownerId);
         $payload['status'] = 'ok';
         $payload['action_taken'] = 'retracted';
         echo json_encode($payload);
@@ -221,22 +274,28 @@ try {
         }
     }
 
-    $isVerifiedAlumnus = 1;
+    // Tiered badging: 2 for independently vetted listing owner, 1 for self-attested alumni member (#513, #515)
+    $badgeTier = \BusherianBiasharas\Services\OwnerAuth::getOwnerAlumniBadgeTier($pdo, $ownerId);
+    if ($badgeTier === 0) {
+        $badgeTier = 1;
+    }
+    $isVerifiedAlumnus = $badgeTier;
     $isAuthenticatedAlum = $isVerifiedAlum;
     $signalWeight = $isAuthenticatedAlum ? 3.0 : 0.5;
 
     try {
         $insStmt = $pdo->prepare("
             INSERT INTO business_recommendations (
-                business_id, recommender_name, recommender_school, recommender_year,
+                business_id, owner_id, recommender_name, recommender_school, recommender_year,
                 visitor_token, is_verified_alumnus, consent_18_publication
             ) VALUES (
-                :bid, :name, :school, :year,
+                :bid, :oid, :name, :school, :year,
                 :token, :verified, :consent
             )
         ");
         $insStmt->execute([
             ':bid' => $businessId,
+            ':oid' => $ownerId,
             ':name' => $name,
             ':school' => $school,
             ':year' => $year,
@@ -273,7 +332,7 @@ try {
 
     try {
         $recStmt = $pdo->prepare("
-            SELECT recommender_name, recommender_school, recommender_year, visitor_token,
+            SELECT id, owner_id, recommender_name, recommender_school, recommender_year, visitor_token,
                    is_verified_alumnus, consent_18_publication
             FROM business_recommendations
             WHERE business_id = :bid
@@ -292,7 +351,7 @@ try {
         $rows = $recStmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    $payload = formatRecommendationsPayload($rows, $visitorToken, $businessId);
+    $payload = formatRecommendationsPayload($rows, $visitorToken, $businessId, $ownerId);
     $payload['status'] = 'ok';
     $payload['action_taken'] = 'recommended';
     echo json_encode($payload);
@@ -302,7 +361,7 @@ try {
     echo json_encode(['status' => 'error', 'message' => 'Server error processing recommendation']);
 }
 
-function formatRecommendationsPayload(array $rows, string $visitorToken, int $businessId): array
+function formatRecommendationsPayload(array $rows, string $visitorToken, int $businessId, int $currentOwnerId = 0): array
 {
-    return EngagementRanker::formatRecommendationsPayload($rows, $visitorToken, $businessId);
+    return EngagementRanker::formatRecommendationsPayload($rows, $visitorToken, $businessId, $currentOwnerId);
 }

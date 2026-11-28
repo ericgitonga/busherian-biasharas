@@ -498,17 +498,15 @@ final class OwnerAuth
     }
 
     /**
-     * Check whether an owner is a verified alumnus (#506, #509, #510):
-     * - Case 1: Owner is linked to an approved directory listing (#506).
-     * - Case 2: Owner has completed their self-attested alumni profile with valid school and house (#509, #510).
+     * Check whether an owner is an independently vetted alumnus (#506, #513, #515):
+     * The owner is linked to an approved directory listing that was reviewed and vetted
+     * by the directory administration against school records during the vetting queue.
      */
-    public static function isOwnerVerifiedAlumnus(PDO $pdo, int $ownerId): bool
+    public static function isOwnerIndependentlyVetted(PDO $pdo, int $ownerId): bool
     {
         if ($ownerId <= 0) {
             return false;
         }
-
-        // Case 1: Linked to an approved business listing
         $stmt = $pdo->prepare("
             SELECT 1
             FROM business_owner_links l
@@ -517,11 +515,18 @@ final class OwnerAuth
             LIMIT 1
         ");
         $stmt->execute([':oid' => $ownerId]);
-        if ((bool)$stmt->fetchColumn()) {
-            return true;
-        }
+        return (bool)$stmt->fetchColumn();
+    }
 
-        // Case 2: Self-attested alumni profile with valid school and house
+    /**
+     * Check whether an owner has completed their self-attested alumni profile (#509, #510, #513):
+     * The owner has supplied a valid school and confirmed house combination.
+     */
+    public static function isOwnerAlumniMember(PDO $pdo, int $ownerId): bool
+    {
+        if ($ownerId <= 0) {
+            return false;
+        }
         try {
             $ownerStmt = $pdo->prepare("
                 SELECT alumni_school, alumni_house, alumni_profile_completed_at
@@ -535,11 +540,36 @@ final class OwnerAuth
                 return \BusherianBiasharas\Config\Houses::isValidHouse((string)$row['alumni_school'], (string)$row['alumni_house']);
             }
         } catch (\Throwable $e) {
-            // Column may not yet exist on unmigrated test DBs
             return false;
         }
-
         return false;
+    }
+
+    /**
+     * Check whether an owner qualifies as a verified alumnus eligible to recommend (#506, #509, #513):
+     * - Case 1: Owner is linked to an approved directory listing (Independently Vetted).
+     * - Case 2: Owner has completed their self-attested alumni profile with valid school and house.
+     */
+    public static function isOwnerVerifiedAlumnus(PDO $pdo, int $ownerId): bool
+    {
+        return self::isOwnerIndependentlyVetted($pdo, $ownerId) || self::isOwnerAlumniMember($pdo, $ownerId);
+    }
+
+    /**
+     * Determine the tiered badging level for an owner (#513, #515):
+     * - 2: Verified Alumnus (Independently vetted via approved business listing)
+     * - 1: Alumni Member (Self-attested confirmed school and house)
+     * - 0: Unverified
+     */
+    public static function getOwnerAlumniBadgeTier(PDO $pdo, int $ownerId): int
+    {
+        if (self::isOwnerIndependentlyVetted($pdo, $ownerId)) {
+            return 2;
+        }
+        if (self::isOwnerAlumniMember($pdo, $ownerId)) {
+            return 1;
+        }
+        return 0;
     }
 
     /**

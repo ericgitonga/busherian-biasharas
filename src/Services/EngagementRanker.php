@@ -879,19 +879,28 @@ final class EngagementRanker
             . '</div>';
     }
 
-    public static function formatRecommendationsPayload(array $rows, string $visitorToken, int $businessId): array
+    public static function formatRecommendationsPayload(array $rows, string $visitorToken, int $businessId, int $currentOwnerId = 0): array
     {
         $count = count($rows);
         $userRecommended = false;
         $names = [];
 
         foreach ($rows as $r) {
-            if ($visitorToken !== '' && (string)($r['visitor_token'] ?? '') === $visitorToken) {
+            $rOwnerId = !empty($r['owner_id']) ? (int)$r['owner_id'] : 0;
+            if (($visitorToken !== '' && (string)($r['visitor_token'] ?? '') === $visitorToken)
+                || ($currentOwnerId > 0 && $rOwnerId === $currentOwnerId)) {
                 $userRecommended = true;
             }
 
             $yr = !empty($r['recommender_year']) ? (" '" . substr((string)$r['recommender_year'], -2)) : '';
-            $verBadge = !empty($r['is_verified_alumnus']) ? ' (Verified Alumnus)' : '';
+            $badgeTier = (int)($r['is_verified_alumnus'] ?? 0);
+            $verBadge = '';
+            if ($badgeTier === 2) {
+                $verBadge = ' (Verified Alumnus)';
+            } elseif ($badgeTier === 1) {
+                $verBadge = ' (Alumni Member)';
+            }
+
             $names[] = htmlspecialchars((string)($r['recommender_name'] ?? ''), ENT_QUOTES, 'UTF-8') . ', ' .
                        htmlspecialchars((string)($r['recommender_school'] ?? ''), ENT_QUOTES, 'UTF-8') . $yr . $verBadge;
         }

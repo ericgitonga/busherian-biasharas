@@ -6489,7 +6489,7 @@ $mockRecRows = [
         'recommender_school' => 'AHS',
         'recommender_year' => 2015,
         'visitor_token' => 'tok_72_mock',
-        'is_verified_alumnus' => 1,
+        'is_verified_alumnus' => 2,
     ]
 ];
 $recPayload72 = \BusherianBiasharas\Services\EngagementRanker::formatRecommendationsPayload($mockRecRows, 'tok_72_mock', 101);
@@ -6502,6 +6502,115 @@ assertTrue(
 );
 
 OwnerAuth::deleteOwnerAccountAndData($pdo, $member72Id, true, '127.0.0.1');
+
+// 73. Recommendation Retraction Account-Ownership & Tiered Alumni Badging (#513, #514, #515)
+// 73a (#514): Schema migration creates owner_id on business_recommendations with driver parity
+$currDriver73 = Database::getActiveDriver();
+Database::ensureRecommendationConsentColumns($pdo, $currDriver73);
+if ($currDriver73 === 'mysql') {
+    $colStmt73 = $pdo->query("SHOW COLUMNS FROM business_recommendations LIKE 'owner_id'");
+    $hasOwnerId73 = $colStmt73 && $colStmt73->fetch() !== false;
+} else {
+    $colStmt73 = $pdo->query("PRAGMA table_info(business_recommendations)");
+    $cols73 = $colStmt73 ? $colStmt73->fetchAll(PDO::FETCH_ASSOC) : [];
+    $hasOwnerId73 = false;
+    foreach ($cols73 as $c73) {
+        if (($c73['name'] ?? '') === 'owner_id') {
+            $hasOwnerId73 = true;
+            break;
+        }
+    }
+}
+assertTrue(
+    $hasOwnerId73,
+    '73a (#514): Database::ensureRecommendationConsentColumns creates owner_id column on business_recommendations'
+);
+
+// 73b (#515): OwnerAuth badge tiers — independently vetted (tier 2) vs self-attested alumni member (tier 1)
+$vettedOwner73 = OwnerAuth::upsertOwner($pdo, 'vetted73@busherian.co.ke', 'Vetted Owner 73');
+$vettedOwner73Id = (int)$vettedOwner73['id'];
+$dummyBizStmt73 = $pdo->prepare("INSERT INTO businesses (name, slug, tagline, description, school_badge, sector_id, specialty_id, service_mode, city_county, operating_hours_json, phone_primary, status) VALUES ('Vetted Biashara 73', 'vetted-biashara-73', 'Tag', 'Desc', 'AHS', 1, 1, 'in_person', 'Nairobi', '{}', '+254722000073', 'approved')");
+$dummyBizStmt73->execute();
+$dummyBiz73Id = (int)$pdo->lastInsertId();
+OwnerAuth::linkOwnerToBusiness($pdo, $vettedOwner73Id, $dummyBiz73Id, 'approved_onboarding');
+
+$memberOnly73 = OwnerAuth::upsertOwner($pdo, 'member73@busherian.co.ke', 'Member Only 73');
+$memberOnly73Id = (int)$memberOnly73['id'];
+OwnerAuth::saveAlumniProfile($pdo, $memberOnly73Id, 'AGHS', 'Joan Mjomba', 2018);
+
+$unattested73 = OwnerAuth::upsertOwner($pdo, 'unattested73@busherian.co.ke', 'Unattested 73');
+$unattested73Id = (int)$unattested73['id'];
+
+$tierVetted = OwnerAuth::getOwnerAlumniBadgeTier($pdo, $vettedOwner73Id);
+$tierMember = OwnerAuth::getOwnerAlumniBadgeTier($pdo, $memberOnly73Id);
+$tierNone = OwnerAuth::getOwnerAlumniBadgeTier($pdo, $unattested73Id);
+
+assertTrue(
+    $tierVetted === 2 && $tierMember === 1 && $tierNone === 0,
+    '73b (#515): OwnerAuth::getOwnerAlumniBadgeTier assigns tier 2 for vetted listing owner, tier 1 for self-attested member, tier 0 otherwise'
+);
+
+// 73c (#515): formatRecommendationsPayload formats badges correctly per tier
+$mockTierRows = [
+    [
+        'owner_id' => $vettedOwner73Id,
+        'recommender_name' => 'Vetted Owner 73',
+        'recommender_school' => 'AHS',
+        'recommender_year' => 2008,
+        'visitor_token' => 'tok_vetted_73',
+        'is_verified_alumnus' => 2,
+    ],
+    [
+        'owner_id' => $memberOnly73Id,
+        'recommender_name' => 'Member Only 73',
+        'recommender_school' => 'AGHS',
+        'recommender_year' => 2018,
+        'visitor_token' => 'tok_member_73',
+        'is_verified_alumnus' => 1,
+    ]
+];
+$tierPayload = \BusherianBiasharas\Services\EngagementRanker::formatRecommendationsPayload($mockTierRows, 'other_tok', $dummyBiz73Id, $memberOnly73Id);
+assertTrue(
+    str_contains($tierPayload['alumni_names'][0], '(Verified Alumnus)') &&
+    str_contains($tierPayload['alumni_names'][1], '(Alumni Member)') &&
+    $tierPayload['user_recommended'] === true,
+    '73c (#515): formatRecommendationsPayload attaches (Verified Alumnus) to tier 2, (Alumni Member) to tier 1, and detects user_recommended via currentOwnerId'
+);
+
+// 73d (#514): Cross-account recommendation retraction authorization
+// Insert a recommendation owned by memberOnly73
+$insRecStmt73 = $pdo->prepare("INSERT INTO business_recommendations (business_id, owner_id, visitor_token, recommender_name, recommender_school, recommender_year, is_verified_alumnus, consent_18_publication, created_at)
+VALUES (:bid, :oid, 'tok_device_a', 'Member Only 73', 'AGHS', 2018, 1, 1, :created)");
+$insRecStmt73->execute([
+    ':bid' => $dummyBiz73Id,
+    ':oid' => $memberOnly73Id,
+    ':created' => date('Y-m-d H:i:s')
+]);
+
+// Attempt retraction lookup by a different owner ($vettedOwner73Id) -> must be rejected/not found
+$findRecStmt73 = $pdo->prepare("SELECT id, owner_id, visitor_token FROM business_recommendations WHERE business_id = :bid AND (owner_id = :oid OR (owner_id IS NULL AND visitor_token = :vtok)) LIMIT 1");
+$findRecStmt73->execute([':bid' => $dummyBiz73Id, ':oid' => $vettedOwner73Id, ':vtok' => 'tok_device_a']);
+$foundByOther = $findRecStmt73->fetch(PDO::FETCH_ASSOC);
+
+assertTrue(
+    $foundByOther === false,
+    '73d (#514): Recommendation lookup isolates rows to authenticated owner_id preventing cross-account retrieval'
+);
+
+// And when looked up by owning member across a DIFFERENT device/token ('tok_device_b')
+$findRecStmt73->execute([':bid' => $dummyBiz73Id, ':oid' => $memberOnly73Id, ':vtok' => 'tok_device_b']);
+$foundByOwnerDiffDevice = $findRecStmt73->fetch(PDO::FETCH_ASSOC);
+assertTrue(
+    $foundByOwnerDiffDevice !== false && (int)$foundByOwnerDiffDevice['owner_id'] === $memberOnly73Id,
+    '73d (#514): Recommendation lookup enables cross-device retraction for authenticated owner'
+);
+
+// Clean up fixtures
+$pdo->prepare("DELETE FROM business_recommendations WHERE business_id = :bid")->execute([':bid' => $dummyBiz73Id]);
+VettingPurger::deleteBusiness($pdo, $dummyBiz73Id, 'admin_dashboard', 'audit_cleanup_73');
+OwnerAuth::deleteOwnerAccountAndData($pdo, $vettedOwner73Id, true, '127.0.0.1');
+OwnerAuth::deleteOwnerAccountAndData($pdo, $memberOnly73Id, true, '127.0.0.1');
+OwnerAuth::deleteOwnerAccountAndData($pdo, $unattested73Id, true, '127.0.0.1');
 
 // Cleanup 55 fixtures
 VettingPurger::deleteBusiness($pdo, $bizPending321, 'admin_dashboard', 'audit_cleanup_321');

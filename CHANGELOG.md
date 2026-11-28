@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.48.1] - 2026-11-29
+
+### Added
+- **Recommendation Retraction Account Ownership (#513, #514)**: Added `owner_id` column to `business_recommendations` (`SCHEMA_INIT_VERSION = '2026-11-v44-recommendation-owners'`), linking every recommendation to its authenticated authoring account.
+- **Cross-Account Retraction Authorization Guard (#513, #514)**: Enforced strict account ownership validation on recommendation retractions in `public/api/recommend.php`. Only the authenticated account that submitted the recommendation may retract it, preventing cross-account tampering and enabling seamless cross-device recommendation management.
+- **Tiered Alumni Badging: Independently Vetted vs Self-Attested (#513, #515)**: Aligned directory trust signals with audit standards by distinguishing independently vetted alumni from self-attested alumni members:
+  - **`(Verified Alumnus)` (Tier 2)**: Conferred exclusively on alumni business owners whose identity and business credentials have undergone independent verification and approval by directory administrators (`is_verified_alumnus = 2`).
+  - **`(Alumni Member)` (Tier 1)**: Conferred on registered alumni who have self-attested their confirmed School and House credentials (`is_verified_alumnus = 1`).
+  - Recommender House remains strictly confidential under Kenya DPA 2019 and is never exposed in recommendation payloads.
+
 ## [0.48.0] - 2026-11-28
 
 ### Added
