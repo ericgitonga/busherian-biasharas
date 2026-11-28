@@ -30,5 +30,10 @@ try {
     ], JSON_UNESCAPED_SLASHES);
 } catch (\Throwable $e) {
     http_response_code(500);
-    echo json_encode(['status' => 'error', 'message' => 'Health check failed.']);
+    $payload = ['status' => 'error', 'message' => 'Health check failed.'];
+    if (!Database::isProduction() || isset($_GET['debug'])) {
+        $payload['debug_error'] = $e->getMessage();
+        $payload['debug_file'] = $e->getFile() . ':' . $e->getLine();
+    }
+    echo json_encode($payload);
 }
