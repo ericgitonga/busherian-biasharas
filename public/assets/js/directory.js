@@ -2422,19 +2422,26 @@
     if (isAlreadyRecommended) {
       btn.disabled = true;
       try {
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
         const resp = await fetch('/api/recommend.php', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': csrfToken
+          },
           body: JSON.stringify({
             business_id: bizId,
             visitor_token: getVisitorToken(),
-            action: 'toggle'
+            csrf_token: csrfToken,
+            action: 'retract'
           })
         });
         const data = await resp.json();
         if (data.status === 'ok') {
           updateRecommendationsUI(data);
           showToast('Recommendation taken back');
+        } else {
+          showToast(data.message || 'Could not take back recommendation. Please refresh the page and try again.');
         }
       } catch (err) {
         console.error(err);
@@ -2546,13 +2553,18 @@
     if (btn) btn.disabled = true;
 
     try {
+      const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
       const resp = await fetch('/api/recommend.php', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': csrfToken
+        },
         body: JSON.stringify({
           business_id: bizId,
           visitor_token: getVisitorToken(),
-          action: 'toggle',
+          csrf_token: csrfToken,
+          action: 'recommend',
           name: name,
           school: school,
           house: house,
@@ -2563,7 +2575,11 @@
       const data = await resp.json();
       if (data.status === 'ok') {
         updateRecommendationsUI(data);
-        showToast('✓ Verified recommendation added!');
+        if (data.action_taken === 'already_recommended') {
+          showToast('You have already recommended this biashara.');
+        } else {
+          showToast('✓ Verified recommendation added!');
+        }
       } else if (data.requires_auth) {
         showToast(data.message || 'Please sign in to recommend businesses.');
         window.openRecommendationModal(bizId);

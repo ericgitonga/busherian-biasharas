@@ -34,6 +34,7 @@ try {
         $bizStmt = $pdo->prepare("SELECT id, name, status FROM businesses WHERE id = :id LIMIT 1");
         $bizStmt->execute([':id' => $businessId]);
         $biz = $bizStmt->fetch();
+        $bizStmt->closeCursor();
         if (!$biz || (string)($biz['status'] ?? '') !== 'approved') {
             http_response_code(404);
             echo json_encode(['status' => 'error', 'message' => 'Business not found or not approved']);
@@ -49,6 +50,7 @@ try {
         try {
             $recStmt->execute([':bid' => $businessId]);
             $rows = $recStmt->fetchAll(PDO::FETCH_ASSOC);
+            $recStmt->closeCursor();
         } catch (\PDOException $pdoErr) {
             $recStmtLegacy = $pdo->prepare("
                 SELECT recommender_name, recommender_school, recommender_year, visitor_token, is_verified_alumnus
@@ -58,6 +60,7 @@ try {
             ");
             $recStmtLegacy->execute([':bid' => $businessId]);
             $rows = $recStmtLegacy->fetchAll(PDO::FETCH_ASSOC);
+            $recStmtLegacy->closeCursor();
         }
 
         $currentOwnerId = 0;
@@ -102,6 +105,7 @@ try {
     $bizStmt = $pdo->prepare("SELECT id, name, status FROM businesses WHERE id = :id LIMIT 1");
     $bizStmt->execute([':id' => $businessId]);
     $biz = $bizStmt->fetch();
+    $bizStmt->closeCursor();
     if (!$biz || (string)($biz['status'] ?? '') !== 'approved') {
         http_response_code(404);
         echo json_encode(['status' => 'error', 'message' => 'Business not found or not approved']);
@@ -128,32 +132,79 @@ try {
         exit;
     }
 
+    // Enforce CSRF protection on recommendation actions (#519, #521)
+    $submittedCsrf = trim((string)($data['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')));
+    if (!AntiSpamGate::verifyCsrfToken($submittedCsrf)) {
+        http_response_code(403);
+        echo json_encode([
+            'status' => 'error',
+            'message' => 'Your session has expired or the security token is invalid. Please refresh the page and try again.',
+        ]);
+        exit;
+    }
+
     $ownerId = (int)$currentOwner['id'];
     $isVerifiedAlum = \BusherianBiasharas\Services\OwnerAuth::isOwnerVerifiedAlumnus($pdo, $ownerId);
 
-    // Check if already recommended by this owner or token (#513, #514)
-    $chkStmt = $pdo->prepare("
-        SELECT id, owner_id, visitor_token
-        FROM business_recommendations
-        WHERE business_id = :bid
-          AND (owner_id = :oid OR (owner_id IS NULL AND visitor_token = :token))
-        LIMIT 1
-    ");
+    $allowedActions = ['toggle', 'recommend', 'add', 'retract'];
+    if (!array_key_exists('action', $data)) {
+        $action = 'toggle'; // backward compatibility strictly when the field is omitted (#519, #521)
+    } elseif (is_string($data['action']) && in_array(strtolower(trim($data['action'])), $allowedActions, true)) {
+        $action = strtolower(trim($data['action']));
+    } else {
+        http_response_code(422);
+        echo json_encode([
+            'status' => 'error',
+            'message' => 'Invalid action parameter. Allowed actions: recommend, retract, toggle.',
+        ]);
+        exit;
+    }
+
+    // Check if already recommended by this authenticated owner (#513, #514, #521)
+    $existing = null;
     try {
-        $chkStmt->execute([':bid' => $businessId, ':oid' => $ownerId, ':token' => $visitorToken]);
-        $existing = $chkStmt->fetch();
-    } catch (\PDOException $pdoErr) {
-        $chkStmtLegacy = $pdo->prepare("
-            SELECT id, visitor_token
+        $chkStmt = $pdo->prepare("
+            SELECT id, owner_id, visitor_token, click_event_id
             FROM business_recommendations
-            WHERE business_id = :bid AND visitor_token = :token
+            WHERE business_id = :bid
+              AND owner_id = :oid
             LIMIT 1
         ");
-        $chkStmtLegacy->execute([':bid' => $businessId, ':token' => $visitorToken]);
+        $chkStmt->execute([':bid' => $businessId, ':oid' => $ownerId]);
+        $existing = $chkStmt->fetch();
+        $chkStmt->closeCursor();
+    } catch (\PDOException $pdoErr) {
+        $chkStmtLegacy = $pdo->prepare("
+            SELECT id, owner_id, visitor_token
+            FROM business_recommendations
+            WHERE business_id = :bid
+              AND owner_id = :oid
+            LIMIT 1
+        ");
+        $chkStmtLegacy->execute([':bid' => $businessId, ':oid' => $ownerId]);
         $existing = $chkStmtLegacy->fetch();
+        $chkStmtLegacy->closeCursor();
     }
 
     if ($existing) {
+        if ($action === 'recommend' || $action === 'add') {
+            // Already recommended by this owner; idempotent success without retraction (#519, #521)
+            $recStmt = $pdo->prepare("
+                SELECT id, owner_id, recommender_name, recommender_school, recommender_year, visitor_token, is_verified_alumnus
+                FROM business_recommendations
+                WHERE business_id = :bid
+                ORDER BY id DESC
+            ");
+            $recStmt->execute([':bid' => $businessId]);
+            $rows = $recStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            $payload = formatRecommendationsPayload($rows, $visitorToken, $businessId, $ownerId);
+            $payload['status'] = 'ok';
+            $payload['action_taken'] = 'already_recommended';
+            echo json_encode($payload);
+            exit;
+        }
+
         if (!$isVerifiedAlum && Database::env('APP_ENV') !== 'testing') {
             http_response_code(403);
             echo json_encode([
@@ -164,19 +215,25 @@ try {
             exit;
         }
 
-        // Enforce strict ownership check: reject retraction of someone else's recommendation (#513, #514)
-        if (!empty($existing['owner_id']) && (int)$existing['owner_id'] !== $ownerId) {
-            http_response_code(403);
-            echo json_encode([
-                'status' => 'error',
-                'message' => 'You cannot retract recommendations authored by another account.',
-            ]);
-            exit;
-        }
+        // Retract / take back recommendation strictly for this owner in an atomic transaction (#514, #519, #521)
+        $pdo->beginTransaction();
+        try {
+            $delStmt = $pdo->prepare("DELETE FROM business_recommendations WHERE id = :id AND owner_id = :oid");
+            $delStmt->execute([':id' => $existing['id'], ':oid' => $ownerId]);
+            $deletedCount = $delStmt->rowCount();
 
-        // Retract / take back recommendation
-        $delStmt = $pdo->prepare("DELETE FROM business_recommendations WHERE id = :id AND (owner_id = :oid OR owner_id IS NULL)");
-        $delStmt->execute([':id' => $existing['id'], ':oid' => $ownerId]);
+            // Delete ONLY the corresponding click event if this owned recommendation was actually deleted (#519, #521)
+            if ($deletedCount > 0 && !empty($existing['click_event_id'])) {
+                $pdo->prepare("DELETE FROM click_events WHERE id = :cid AND business_id = :bid AND event_type = 'recommend'")
+                    ->execute([':cid' => (int)$existing['click_event_id'], ':bid' => $businessId]);
+            }
+            $pdo->commit();
+        } catch (\Throwable $t) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $t;
+        }
 
         // Recompute engagement score
         EngagementRanker::recomputeBusinessScore($pdo, $businessId);
@@ -204,6 +261,24 @@ try {
         $payload = formatRecommendationsPayload($rows, $visitorToken, $businessId, $ownerId);
         $payload['status'] = 'ok';
         $payload['action_taken'] = 'retracted';
+        echo json_encode($payload);
+        exit;
+    }
+
+    if ($action === 'retract') {
+        // Already retracted / not recommended by this owner; idempotent success without adding (#519, #521)
+        $recStmt = $pdo->prepare("
+            SELECT id, owner_id, recommender_name, recommender_school, recommender_year, visitor_token, is_verified_alumnus
+            FROM business_recommendations
+            WHERE business_id = :bid
+            ORDER BY id DESC
+        ");
+        $recStmt->execute([':bid' => $businessId]);
+        $rows = $recStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $payload = formatRecommendationsPayload($rows, $visitorToken, $businessId, $ownerId);
+        $payload['status'] = 'ok';
+        $payload['action_taken'] = 'already_retracted';
         echo json_encode($payload);
         exit;
     }
@@ -283,6 +358,8 @@ try {
     $isAuthenticatedAlum = $isVerifiedAlum;
     $signalWeight = $isAuthenticatedAlum ? 3.0 : 0.5;
 
+    $recommendationId = 0;
+    $pdo->beginTransaction();
     try {
         $insStmt = $pdo->prepare("
             INSERT INTO business_recommendations (
@@ -303,28 +380,79 @@ try {
             ':verified' => $isVerifiedAlumnus,
             ':consent' => $consent18Publication ? 1 : 0,
         ]);
-    } catch (\PDOException $pdoErr) {
-        $insStmt = $pdo->prepare("
-            INSERT INTO business_recommendations (
-                business_id, recommender_name, recommender_school, recommender_year, visitor_token
-            ) VALUES (
-                :bid, :name, :school, :year, :token
-            )
-        ");
-        $insStmt->execute([
-            ':bid' => $businessId,
-            ':name' => $name,
-            ':school' => $school,
-            ':year' => $year,
-            ':token' => $visitorToken,
-        ]);
-    }
-    try {
-        $pdo->prepare("
+        $recommendationId = (int)$pdo->lastInsertId();
+
+        $clickEventId = null;
+        $insClick = $pdo->prepare("
             INSERT INTO click_events (business_id, event_type, signal_group, signal_weight)
             VALUES (:bid, 'recommend', 'direct_contact', :weight)
-        ")->execute([':bid' => $businessId, ':weight' => $signalWeight]);
-    } catch (\Throwable $ignored) {
+        ");
+        $insClick->execute([':bid' => $businessId, ':weight' => $signalWeight]);
+        $clickEventId = (int)$pdo->lastInsertId();
+
+        if ($clickEventId > 0 && $recommendationId > 0) {
+            $pdo->prepare("UPDATE business_recommendations SET click_event_id = :cid WHERE id = :rid")
+                ->execute([':cid' => $clickEventId, ':rid' => $recommendationId]);
+        }
+        $pdo->commit();
+    } catch (\PDOException $pdoErr) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        // Verify if duplicate exists for this owner
+        $verifyStmt = $pdo->prepare("SELECT id FROM business_recommendations WHERE business_id = :bid AND owner_id = :oid LIMIT 1");
+        $verifyStmt->execute([':bid' => $businessId, ':oid' => $ownerId]);
+        if ($verifyStmt->fetchColumn()) {
+            // Concurrent duplicate add already recorded for this owner (#519, #521)
+            $recStmt = $pdo->prepare("
+                SELECT id, owner_id, recommender_name, recommender_school, recommender_year, visitor_token,
+                       is_verified_alumnus, consent_18_publication
+                FROM business_recommendations
+                WHERE business_id = :bid
+                ORDER BY id DESC
+            ");
+            $recStmt->execute([':bid' => $businessId]);
+            $rows = $recStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            $payload = formatRecommendationsPayload($rows, $visitorToken, $businessId, $ownerId);
+            $payload['status'] = 'ok';
+            $payload['action_taken'] = 'already_recommended';
+            echo json_encode($payload);
+            exit;
+        } else {
+            // If conflict occurred on legacy visitor_token constraint from another session, retry with fresh random token
+            $pdo->beginTransaction();
+            try {
+                $freshToken = bin2hex(random_bytes(16));
+                $insStmt->execute([
+                    ':bid' => $businessId,
+                    ':oid' => $ownerId,
+                    ':name' => $name,
+                    ':school' => $school,
+                    ':year' => $year,
+                    ':token' => $freshToken,
+                    ':verified' => $isVerifiedAlumnus,
+                    ':consent' => $consent18Publication ? 1 : 0,
+                ]);
+                $recommendationId = (int)$pdo->lastInsertId();
+                $insClick = $pdo->prepare("
+                    INSERT INTO click_events (business_id, event_type, signal_group, signal_weight)
+                    VALUES (:bid, 'recommend', 'direct_contact', :weight)
+                ");
+                $insClick->execute([':bid' => $businessId, ':weight' => $signalWeight]);
+                $clickEventId = (int)$pdo->lastInsertId();
+                if ($clickEventId > 0 && $recommendationId > 0) {
+                    $pdo->prepare("UPDATE business_recommendations SET click_event_id = :cid WHERE id = :rid")
+                        ->execute([':cid' => $clickEventId, ':rid' => $recommendationId]);
+                }
+                $pdo->commit();
+            } catch (\Throwable $t2) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $t2;
+            }
+        }
     }
 
     // Recompute engagement score
