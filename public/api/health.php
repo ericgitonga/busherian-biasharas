@@ -30,10 +30,10 @@ try {
     ], JSON_UNESCAPED_SLASHES);
 } catch (\Throwable $e) {
     http_response_code(500);
+    error_log('[Health Check Failure] ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
     $payload = ['status' => 'error', 'message' => 'Health check failed.'];
-    if (!Database::isProduction() || isset($_GET['debug'])) {
+    if (!Database::isProduction() && \BusherianBiasharas\Services\PreprodSandbox::isPreprod() && \BusherianBiasharas\Services\AdminAuth::isAuthenticated()) {
         $payload['debug_error'] = $e->getMessage();
-        $payload['debug_file'] = $e->getFile() . ':' . $e->getLine();
     }
     echo json_encode($payload);
 }

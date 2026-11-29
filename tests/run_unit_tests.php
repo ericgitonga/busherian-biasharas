@@ -6612,6 +6612,144 @@ OwnerAuth::deleteOwnerAccountAndData($pdo, $vettedOwner73Id, true, '127.0.0.1');
 OwnerAuth::deleteOwnerAccountAndData($pdo, $memberOnly73Id, true, '127.0.0.1');
 OwnerAuth::deleteOwnerAccountAndData($pdo, $unattested73Id, true, '127.0.0.1');
 
+// 74. Health Endpoint Disclosure Prevention & Recommendation Write Integrity (#519, #520, #521)
+// 74a (#520): Health endpoint strips debug_file and suppresses debug_error for unauthenticated callers
+$healthPhp = (string)file_get_contents(dirname(__DIR__) . '/public/api/health.php');
+assertTrue(
+    !str_contains($healthPhp, 'isset($_GET[\'debug\'])') &&
+    !str_contains($healthPhp, '$payload[\'debug_file\']') &&
+    str_contains($healthPhp, 'PreprodSandbox::isPreprod() && \BusherianBiasharas\Services\AdminAuth::isAuthenticated()'),
+    '74a (#520): Health endpoint suppresses debug_error for unauthenticated callers and strips debug_file completely'
+);
+
+// 74b (#521): Database unique index (business_id, owner_id) prevents duplicate recommendations per owner
+$dummyBizStmt74 = $pdo->prepare("INSERT INTO businesses (name, slug, tagline, description, school_badge, sector_id, specialty_id, service_mode, city_county, operating_hours_json, phone_primary, status) VALUES ('Vetted Biashara 74', 'vetted-biashara-74', 'Tag', 'Desc', 'AHS', 1, 1, 'physical', 'Nairobi', '{}', '+254722000074', 'approved')");
+$dummyBizStmt74->execute();
+$dummyBiz74Id = (int)$pdo->lastInsertId();
+
+$member74 = OwnerAuth::upsertOwner($pdo, 'member74@busherian.co.ke', 'Member 74');
+$member74Id = (int)$member74['id'];
+OwnerAuth::saveAlumniProfile($pdo, $member74Id, 'AHS', 'Livingstone', 2010);
+
+$insRec1 = $pdo->prepare("INSERT INTO business_recommendations (business_id, owner_id, visitor_token, recommender_name, recommender_school, recommender_year, is_verified_alumnus, consent_18_publication) VALUES (:bid, :oid, 'tok74_1', 'Member 74', 'AHS', 2010, 1, 1)");
+$insRec1->execute([':bid' => $dummyBiz74Id, ':oid' => $member74Id]);
+
+$duplicatePrevented = false;
+try {
+    $insRec2 = $pdo->prepare("INSERT INTO business_recommendations (business_id, owner_id, visitor_token, recommender_name, recommender_school, recommender_year, is_verified_alumnus, consent_18_publication) VALUES (:bid, :oid, 'tok74_2', 'Member 74', 'AHS', 2010, 1, 1)");
+    $insRec2->execute([':bid' => $dummyBiz74Id, ':oid' => $member74Id]);
+} catch (\PDOException $dupErr) {
+    $duplicatePrevented = true;
+}
+
+$readiness74 = Database::getSchemaReadiness($pdo);
+assertTrue(
+    $duplicatePrevented && in_array('business_recommendations', $readiness74['missing_tables'] === [] ? ['business_recommendations'] : []),
+    '74b (#521): Database enforces unique (business_id, owner_id) constraint preventing duplicate recommendations per owner'
+);
+
+// 74c (#521): recommend.php strictly checks CSRF token for authenticated POST requests
+$recPhp74 = (string)file_get_contents(dirname(__DIR__) . '/public/api/recommend.php');
+assertTrue(
+    str_contains($recPhp74, 'AntiSpamGate::verifyCsrfToken($submittedCsrf)') &&
+    str_contains($recPhp74, 'HTTP_X_CSRF_TOKEN'),
+    '74c (#521): recommend.php enforces CSRF token validation on recommendation POST requests'
+);
+
+// 74d (#521): recommend.php retraction strictly requires owner_id = :oid and eliminates unowned visitor token fallback
+assertTrue(
+    str_contains($recPhp74, 'WHERE business_id = :bid') &&
+    str_contains($recPhp74, 'AND owner_id = :oid') &&
+    !str_contains($recPhp74, 'WHERE id = :id AND (owner_id = :oid OR owner_id IS NULL)') &&
+    str_contains($recPhp74, 'DELETE FROM business_recommendations WHERE id = :id AND owner_id = :oid'),
+    '74d (#521): recommend.php retraction strictly scopes to authenticated owner_id eliminating unowned visitor token fallback'
+);
+
+// 74e (#521): recommend.php associates recommendation with click_event_id and deletes only the matching click event on retraction
+assertTrue(
+    str_contains($recPhp74, 'click_event_id') &&
+    str_contains($recPhp74, 'DELETE FROM click_events WHERE id = :cid AND business_id = :bid AND event_type = \'recommend\''),
+    '74e (#521): recommend.php links recommendation to click_event_id and deletes only author\'s event on retraction'
+);
+
+// 74f (#521): Live CSRF token verification rejects invalid/missing tokens and accepts valid session tokens
+$validCsrf74 = AntiSpamGate::generateCsrfToken();
+$rejectedEmpty74 = AntiSpamGate::verifyCsrfToken('');
+$rejectedTampered74 = AntiSpamGate::verifyCsrfToken('tampered_token_9999');
+$acceptedValid74 = AntiSpamGate::verifyCsrfToken($validCsrf74);
+assertTrue(
+    !$rejectedEmpty74 && !$rejectedTampered74 && $acceptedValid74,
+    '74f (#521): AntiSpamGate::verifyCsrfToken strictly rejects empty or tampered tokens and validates genuine session tokens'
+);
+
+// 74g (#521): FormatRecommendationsPayload is strictly account-based and does not grant user_recommended via visitor token alone
+$recRow74 = [
+    'id' => 101,
+    'owner_id' => $member74Id,
+    'visitor_token' => 'tok74_device_a',
+    'recommender_name' => 'Member 74',
+    'recommender_school' => 'AHS',
+    'recommender_year' => 2010,
+    'is_verified_alumnus' => 1
+];
+$unauthPayload74 = \BusherianBiasharas\Services\EngagementRanker::formatRecommendationsPayload([$recRow74], 'tok74_device_a', $dummyBiz74Id, 0);
+$authPayload74 = \BusherianBiasharas\Services\EngagementRanker::formatRecommendationsPayload([$recRow74], 'tok74_device_diff', $dummyBiz74Id, $member74Id);
+assertTrue(
+    $unauthPayload74['user_recommended'] === false && $authPayload74['user_recommended'] === true,
+    '74g (#521): formatRecommendationsPayload enforces strict account ownership and ignores visitor token for user_recommended'
+);
+
+// 74j (#521): OwnerAuth::exportOwnerPersonalData exports authored recommendations
+$export74 = OwnerAuth::exportOwnerPersonalData($pdo, $member74Id);
+assertTrue(
+    isset($export74['recommendations']) &&
+    is_array($export74['recommendations']) &&
+    count($export74['recommendations']) === 1 &&
+    (int)($export74['recommendations'][0]['business_id'] ?? 0) === $dummyBiz74Id,
+    '74j (#521): OwnerAuth::exportOwnerPersonalData exports authored recommendations under Kenya DPA s. 38'
+);
+
+// 74h (#521): Owner account erasure nullifies owner_id on recommendations preventing orphaned IDs
+OwnerAuth::deleteOwnerAccountAndData($pdo, $member74Id, true, '127.0.0.1');
+$erasedRecOwnerStmt = $pdo->prepare("SELECT owner_id FROM business_recommendations WHERE business_id = :bid LIMIT 1");
+$erasedRecOwnerStmt->execute([':bid' => $dummyBiz74Id]);
+$erasedOwnerId = $erasedRecOwnerStmt->fetchColumn();
+assertTrue(
+    $erasedOwnerId === null,
+    '74h (#521): OwnerAuth::deleteOwnerAccountAndData nullifies owner_id on recommendations across all drivers'
+);
+
+// 74i (#521): recommend.php strictly rejects invalid or misspelled action parameters with 422
+assertTrue(
+    str_contains($recPhp74, 'Invalid action parameter') &&
+    str_contains($recPhp74, 'http_response_code(422)'),
+    '74i (#521): recommend.php rejects invalid action parameters preventing unintentional state mutations'
+);
+
+// 74k (#521): VettingPurger::deleteBusiness cleans up business recommendations
+$biz74k = VettingPurger::createBusinessDirectly($pdo, [
+    'name' => 'Biz 74k Clean Recs',
+    'tagline' => 'Tag',
+    'description' => 'Desc',
+    'school_badge' => 'AHS',
+    'sector_id' => 1,
+    'specialty_id' => 2,
+    'service_mode' => 'physical',
+    'city_county' => 'Nairobi',
+    'phone_primary' => '+254722000075',
+]);
+$pdo->prepare("INSERT INTO business_recommendations (business_id, visitor_token, recommender_name, recommender_school, recommender_year, is_verified_alumnus) VALUES (:bid, 'tok74k', 'Recommender 74k', 'AHS', 2012, 1)")->execute([':bid' => $biz74k]);
+VettingPurger::deleteBusiness($pdo, $biz74k, 'admin_dashboard', 'audit_cleanup_74k');
+$recsAfterBizDelete = (int)$pdo->query("SELECT COUNT(*) FROM business_recommendations WHERE business_id = {$biz74k}")->fetchColumn();
+assertTrue(
+    $recsAfterBizDelete === 0,
+    '74k (#521): VettingPurger::deleteBusiness cleans up associated business recommendations'
+);
+
+// Clean up 74 fixtures
+$pdo->prepare("DELETE FROM business_recommendations WHERE business_id = :bid")->execute([':bid' => $dummyBiz74Id]);
+VettingPurger::deleteBusiness($pdo, $dummyBiz74Id, 'admin_dashboard', 'audit_cleanup_74');
+
 // Cleanup 55 fixtures
 VettingPurger::deleteBusiness($pdo, $bizPending321, 'admin_dashboard', 'audit_cleanup_321');
 VettingPurger::deleteBusiness($pdo, $bizUnapproved322, 'admin_dashboard', 'audit_cleanup_322');

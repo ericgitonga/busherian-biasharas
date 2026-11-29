@@ -887,8 +887,7 @@ final class EngagementRanker
 
         foreach ($rows as $r) {
             $rOwnerId = !empty($r['owner_id']) ? (int)$r['owner_id'] : 0;
-            if (($visitorToken !== '' && (string)($r['visitor_token'] ?? '') === $visitorToken)
-                || ($currentOwnerId > 0 && $rOwnerId === $currentOwnerId)) {
+            if ($currentOwnerId > 0 && $rOwnerId === $currentOwnerId) {
                 $userRecommended = true;
             }
 

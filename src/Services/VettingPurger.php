@@ -1294,6 +1294,7 @@ final class VettingPurger
             $pdo->prepare("DELETE FROM email_outbox WHERE business_id = :id")->execute([':id' => $businessId]);
             $pdo->prepare("DELETE FROM takedown_requests WHERE business_id = :id")->execute([':id' => $businessId]);
             $pdo->prepare("DELETE FROM business_owner_links WHERE business_id = :id")->execute([':id' => $businessId]);
+            $pdo->prepare("DELETE FROM business_recommendations WHERE business_id = :id")->execute([':id' => $businessId]);
             $pdo->prepare("DELETE FROM click_events WHERE business_id = :id")->execute([':id' => $businessId]);
             $pdo->prepare("DELETE FROM usage_metrics WHERE business_id = :id")->execute([':id' => $businessId]);
             $pdo->prepare("DELETE FROM business_ai_index WHERE business_id = :id")->execute([':id' => $businessId]);

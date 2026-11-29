@@ -274,6 +274,7 @@ $pageCanonicalPath = $requestedBiz
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><?= $pageTitle ?></title>
   <meta name="description" content="<?= $pageDescription ?>">
+  <meta name="csrf-token" content="<?= htmlspecialchars($ownerCsrfToken, ENT_QUOTES, 'UTF-8') ?>">
 <?= bbiz_head_meta_tags($pageTitle, $pageDescription, $pageCanonicalPath) ?>
   <link rel="stylesheet" href="/assets/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/assets/css/app.css?v=<?= urlencode($appVersion) ?>">
