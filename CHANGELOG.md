@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.48.2] - 2026-11-29
+
+### Security & Hardening
+- **Health Endpoint Production Information Disclosure Prevention (#519, #520)**: Prevented exposure of raw database exception messages (`debug_error`) and internal filesystem paths (`debug_file`) in `public/api/health.php` when unauthenticated callers provide `?debug=1`. Internal diagnostic exceptions are logged securely to the server error log, and `debug_error` is restricted strictly to non-production environments with authenticated admin sessions.
+- **Recommendation Retraction Account-Ownership and Write Idempotency (#519, #521)**:
+  - Eliminated visitor-token retraction of legacy unowned recommendations (`owner_id IS NULL`), enforcing strict account ownership (`WHERE id = :id AND owner_id = :oid`) on all retractions.
+  - Added unique constraint on `(business_id, owner_id)` in `business_recommendations` (`SCHEMA_INIT_VERSION = '2026-11-v45-recommendation-unique-owner'`), guaranteeing at most one recommendation per owner and business.
+  - Removed insecure legacy insert fallback that wrote unowned records, handling duplicate submissions idempotently.
+  - Added CSRF token protection on recommendation write/retraction POST endpoints and connected CSRF metadata headers across `public/index.php` and `public/assets/js/directory.js`.
+  - Synchronized engagement signals by decrementing corresponding recommendation click events upon retraction prior to score recomputation.
+  - Included authored recommendations in Owner Personal Data export (`exportOwnerPersonalData`) under Kenya DPA s. 38, decoupled recommendations on account erasure, and purged orphaned recommendations upon business deletion in `VettingPurger::deleteBusiness` (#521).
+
 ## [0.48.1] - 2026-11-29
 
 ### Added

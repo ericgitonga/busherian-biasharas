@@ -9,7 +9,7 @@ use RuntimeException;
 
 final class Database
 {
-    public const SCHEMA_INIT_VERSION = '2026-11-v44-recommendation-owners';
+    public const SCHEMA_INIT_VERSION = '2026-11-v45-recommendation-unique-owner';
     private static ?PDO $pdo = null;
     private static bool $envLoaded = false;
     private static string $activeDriver = 'sqlite';
@@ -282,6 +282,7 @@ final class Database
             'pending_media_deletions',
             'engagement_dedup_24h',
             'business_ai_index',
+            'business_recommendations',
             'app_settings',
         ];
         $existing = [];
@@ -553,9 +554,9 @@ final class Database
         // Ensure business_id and business_number columns exist on pre-existing databases
         self::ensureBusinessIdentityAndNumberColumns($pdo, $driver);
         self::ensureFounderAttributionColumns($pdo, $driver);
+        self::ensureOwnerTables($pdo, $driver);
         self::ensureBusinessRecommendationsTable($pdo, $driver);
         self::ensureUsageMetricsTable($pdo, $driver);
-        self::ensureOwnerTables($pdo, $driver);
         self::ensureOutboxAndTakedownTables($pdo, $driver);
         self::ensureProvenanceAuditAndSequenceTables($pdo, $driver);
         self::ensureEngagementRankingSchema($pdo, $driver);
@@ -1076,14 +1077,14 @@ final class Database
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     business_id INTEGER NOT NULL,
                     owner_id INTEGER NULL REFERENCES business_owners(id) ON DELETE SET NULL,
+                    click_event_id INTEGER NULL,
                     recommender_name TEXT NOT NULL,
                     recommender_school TEXT NOT NULL,
                     recommender_year INTEGER NULL,
                     visitor_token TEXT NOT NULL,
                     is_verified_alumnus INTEGER NOT NULL DEFAULT 0,
                     consent_18_publication INTEGER NOT NULL DEFAULT 0,
-                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                    UNIQUE(business_id, visitor_token)
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP
                 );
                 CREATE INDEX IF NOT EXISTS idx_recs_biz ON business_recommendations(business_id);
                 CREATE INDEX IF NOT EXISTS idx_recs_token ON business_recommendations(visitor_token);
@@ -1094,6 +1095,7 @@ final class Database
                     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
                     business_id INT UNSIGNED NOT NULL,
                     owner_id INT UNSIGNED NULL,
+                    click_event_id INT UNSIGNED NULL,
                     recommender_name VARCHAR(120) NOT NULL,
                     recommender_school VARCHAR(32) NOT NULL,
                     recommender_year SMALLINT UNSIGNED NULL,
@@ -1101,10 +1103,10 @@ final class Database
                     is_verified_alumnus TINYINT(1) NOT NULL DEFAULT 0,
                     consent_18_publication TINYINT(1) NOT NULL DEFAULT 0,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    UNIQUE KEY uniq_biz_visitor (business_id, visitor_token),
                     INDEX idx_recs_biz (business_id),
                     INDEX idx_recs_token (visitor_token),
-                    INDEX idx_recs_owner (owner_id)
+                    INDEX idx_recs_owner (owner_id),
+                    CONSTRAINT fk_recs_owner FOREIGN KEY (owner_id) REFERENCES business_owners(id) ON DELETE SET NULL
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
         }
@@ -1120,9 +1122,23 @@ final class Database
                 $cols[strtolower($row['name'])] = true;
             }
             if (!isset($cols['owner_id'])) {
-                $pdo->exec("ALTER TABLE business_recommendations ADD COLUMN owner_id INTEGER NULL");
+                $pdo->exec("ALTER TABLE business_recommendations ADD COLUMN owner_id INTEGER NULL REFERENCES business_owners(id) ON DELETE SET NULL");
+            }
+            if (!isset($cols['click_event_id'])) {
+                $pdo->exec("ALTER TABLE business_recommendations ADD COLUMN click_event_id INTEGER NULL");
             }
             $pdo->exec("CREATE INDEX IF NOT EXISTS idx_recs_owner ON business_recommendations(owner_id)");
+
+            $pdo->exec("
+                DELETE FROM business_recommendations
+                WHERE id NOT IN (
+                    SELECT MAX(id)
+                    FROM business_recommendations
+                    GROUP BY business_id, CASE WHEN owner_id IS NULL THEN -id ELSE owner_id END
+                )
+                AND owner_id IS NOT NULL
+            ");
+            $pdo->exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_recs_biz_owner ON business_recommendations(business_id, owner_id) WHERE owner_id IS NOT NULL");
             if (!isset($cols['is_verified_alumnus'])) {
                 $pdo->exec("ALTER TABLE business_recommendations ADD COLUMN is_verified_alumnus INTEGER NOT NULL DEFAULT 0");
             }
@@ -1137,6 +1153,30 @@ final class Database
             if (!isset($cols['owner_id'])) {
                 $pdo->exec("ALTER TABLE business_recommendations ADD COLUMN owner_id INT UNSIGNED NULL AFTER business_id");
                 $pdo->exec("ALTER TABLE business_recommendations ADD INDEX idx_recs_owner (owner_id)");
+            }
+            if (!isset($cols['click_event_id'])) {
+                $pdo->exec("ALTER TABLE business_recommendations ADD COLUMN click_event_id INT UNSIGNED NULL AFTER owner_id");
+            }
+
+            // Drop legacy visitor token unique constraint if present
+            try {
+                $visIdxStmt = $pdo->query("SHOW INDEX FROM business_recommendations WHERE Key_name = 'uniq_biz_visitor'");
+                if ($visIdxStmt && $visIdxStmt->fetch()) {
+                    $pdo->exec("ALTER TABLE business_recommendations DROP INDEX uniq_biz_visitor");
+                }
+            } catch (\Throwable $ignored) {}
+
+            $idxStmt = $pdo->query("SHOW INDEX FROM business_recommendations WHERE Key_name = 'uniq_biz_owner'");
+            if (!$idxStmt->fetch()) {
+                $pdo->exec("
+                    DELETE r1 FROM business_recommendations r1
+                    INNER JOIN business_recommendations r2
+                    ON r1.business_id = r2.business_id
+                       AND r1.owner_id = r2.owner_id
+                       AND r1.id < r2.id
+                    WHERE r1.owner_id IS NOT NULL
+                ");
+                $pdo->exec("ALTER TABLE business_recommendations ADD UNIQUE KEY uniq_biz_owner (business_id, owner_id)");
             }
             if (!isset($cols['is_verified_alumnus'])) {
                 $pdo->exec("ALTER TABLE business_recommendations ADD COLUMN is_verified_alumnus TINYINT(1) NOT NULL DEFAULT 0 AFTER visitor_token");

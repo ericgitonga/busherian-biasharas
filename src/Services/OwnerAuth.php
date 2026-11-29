@@ -2225,6 +2225,16 @@ final class OwnerAuth
         $catStmt->execute([':em' => $normEmail]);
         $submittedCategories = $catStmt->fetchAll() ?: [];
 
+        $recStmt = $pdo->prepare("
+            SELECT r.id, r.business_id, b.name AS business_name, r.recommender_name, r.recommender_school, r.recommender_year, r.is_verified_alumnus, r.created_at
+            FROM business_recommendations r
+            LEFT JOIN businesses b ON b.id = r.business_id
+            WHERE r.owner_id = :oid
+            ORDER BY r.id DESC
+        ");
+        $recStmt->execute([':oid' => $ownerId]);
+        $recommendations = $recStmt->fetchAll() ?: [];
+
         return [
             'exported_at_utc' => gmdate('Y-m-d\TH:i:s\Z'),
             'privacy_notice_version' => VettingPurger::PRIVACY_NOTICE_VERSION,
@@ -2241,6 +2251,7 @@ final class OwnerAuth
             ],
             'linked_businesses' => $linkedBusinesses,
             'sessions' => $sessions,
+            'recommendations' => $recommendations,
             'takedown_requests' => $takedowns,
             'correspondence_metadata' => $correspondence,
             'submitted_categories' => $submittedCategories,
@@ -2442,7 +2453,10 @@ final class OwnerAuth
                 WHERE LOWER(actor_identifier) = :em
             ")->execute([':em' => $normEmail]);
 
-            // 9. Delete remaining links & the business_owners account row itself
+            // 9. Scrub/nullify recommendation ownership authored by this subject
+            $pdo->prepare("UPDATE business_recommendations SET owner_id = NULL WHERE owner_id = :oid")->execute([':oid' => $ownerId]);
+
+            // 10. Delete remaining links & the business_owners account row itself
             $pdo->prepare("DELETE FROM business_owner_links WHERE owner_id = :oid")->execute([':oid' => $ownerId]);
             $delOwner = $pdo->prepare("DELETE FROM business_owners WHERE id = :oid");
             $delOwner->execute([':oid' => $ownerId]);
