@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.48.5] - 2026-12-02
+
+### Improved
+- **Separate Admin Pages for Registered Users and Registered Businesses (`public/admin/users.php`, `public/admin/index.php`, `public/assets/css/app.css`)**:
+  - Split the Registered Owners & User Accounts directory into its own complete admin page (`/admin/users.php`), keeping `/admin/index.php` dedicated to Registered Businesses, vetting triage, takedowns, and system settings.
+  - Added a prominent two-button top page switcher on both pages — **👥 Registered Users** on the left and **🏢 Registered Businesses** on the right — showing live record counts and highlighting the active page.
+  - Added backward-compatible GET redirect on `/admin/index.php` for legacy `user_q` / `user_auth` / `user_page` / `user_per_page` bookmarks to `/admin/users.php`, and initialized business pagination counts prior to the Quick Jump header.
+  - Aligned `public/sw.js` `CACHE_VERSION` (`bbiz-pwa-v0.48.5`), expanded E2E unauthenticated 401 checks to include `/admin/users.php`, and added unit regression test #77 in `tests/run_unit_tests.php`.
+
 ## [0.48.4] - 2026-12-02
 
 ### Improved
