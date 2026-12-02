@@ -948,12 +948,14 @@ testAssert(str_contains($ownerLoginSource, 'data-testid="toggle-owner-password"'
 testAssert(str_contains($ownerLoginSource, 'data-testid="toggle-new-owner-password"') && str_contains($ownerLoginSource, 'data-testid="toggle-confirm-owner-password"'), 'owner/login.php provides password visibility toggle on OTP reset form (#484)');
 testAssert(str_contains($adminLoginSource, 'data-testid="toggle-admin-token"'), 'admin/login.php provides password visibility toggle on admin login form (#484)');
 
-// Test Admin Registered Users & Owner Directory (#485)
-testAssert(str_contains($adminIndexSource, 'id="registered-users"'), 'admin/index.php defines #registered-users anchor section (#485)');
-testAssert(str_contains($adminIndexSource, 'data-testid="admin-registered-users-section"'), 'admin/index.php renders admin-registered-users-section container (#485)');
-testAssert(str_contains($adminIndexSource, 'name="user_q"') && str_contains($adminIndexSource, 'name="user_auth"'), 'admin/index.php supports user query search and auth filter (#485)');
-testAssert(str_contains($adminIndexSource, 'name="admin_action" value="revoke_owner_sessions"'), 'admin/index.php implements revoke_owner_sessions admin action (#485)');
-testAssert(str_contains($adminIndexSource, 'data-testid="revoke-owner-sessions-btn"'), 'admin/index.php provides revoke-owner-sessions-btn in users table (#485)');
+// Test Admin Registered Users & Owner Directory (#485) — dedicated /admin/users.php page linked from /admin/index.php
+$adminUsersSource = (string)file_get_contents(dirname(__DIR__) . '/public/admin/users.php');
+testAssert(str_contains($adminIndexSource, 'data-testid="admin-nav-users"') && str_contains($adminIndexSource, 'href="/admin/users.php"'), 'admin/index.php provides top switcher button to /admin/users.php (#485)');
+testAssert(str_contains($adminUsersSource, 'id="registered-users"'), 'admin/users.php defines #registered-users anchor section (#485)');
+testAssert(str_contains($adminUsersSource, 'data-testid="admin-registered-users-section"'), 'admin/users.php renders admin-registered-users-section container (#485)');
+testAssert(str_contains($adminUsersSource, 'name="user_q"') && str_contains($adminUsersSource, 'name="user_auth"'), 'admin/users.php supports user query search and auth filter (#485)');
+testAssert(str_contains($adminUsersSource, 'name="admin_action" value="revoke_owner_sessions"'), 'admin/users.php implements revoke_owner_sessions admin action (#485)');
+testAssert(str_contains($adminUsersSource, 'data-testid="revoke-owner-sessions-btn"'), 'admin/users.php provides revoke-owner-sessions-btn in users table (#485)');
 
 echo "All Streamlined Directory & Profile feature tests PASSED!\n";
 

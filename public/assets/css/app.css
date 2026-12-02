@@ -4436,3 +4436,121 @@ a {
   color: #FFFFFF;
   border-color: #374151;
 }
+
+/* Admin Top Page Switcher (Registered Users Left / Registered Businesses Right) */
+.admin-page-switcher {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.35rem;
+}
+
+.admin-page-switch-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.9rem 1.15rem;
+  border-radius: 12px;
+  border: 2px solid #E5E7EB;
+  background: #FFFFFF;
+  color: #1F2937;
+  text-decoration: none;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.admin-page-switch-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
+}
+
+.admin-page-switch-btn:focus-visible {
+  outline: 2px solid #1D4ED8;
+  outline-offset: 2px;
+}
+
+.admin-page-switch-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.admin-page-switch-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.85rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  background: #F3F4F6;
+  color: #374151;
+}
+
+.admin-page-switch-sub {
+  font-size: 0.8rem;
+  color: #6B7280;
+  line-height: 1.35;
+}
+
+.admin-page-switch-btn--users:hover {
+  border-color: #93C5FD;
+  background: #F8FAFF;
+}
+
+.admin-page-switch-btn--users.is-active {
+  background: linear-gradient(135deg, #1E40AF 0%, #1D4ED8 100%);
+  border-color: #1E40AF;
+  color: #FFFFFF;
+  box-shadow: 0 6px 16px rgba(29, 78, 216, 0.24);
+}
+
+.admin-page-switch-btn--users.is-active .admin-page-switch-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+
+.admin-page-switch-btn--users.is-active .admin-page-switch-sub {
+  color: #DBEAFE;
+}
+
+.admin-page-switch-btn--businesses:hover {
+  border-color: #6EE7B7;
+  background: #F0FDF9;
+}
+
+.admin-page-switch-btn--businesses.is-active {
+  background: linear-gradient(135deg, #0D3B31 0%, #114B3E 100%);
+  border-color: #114B3E;
+  color: #FFFFFF;
+  box-shadow: 0 6px 16px rgba(17, 75, 62, 0.24);
+}
+
+.admin-page-switch-btn--businesses.is-active .admin-page-switch-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+
+.admin-page-switch-btn--businesses.is-active .admin-page-switch-sub {
+  color: #D1FAE5;
+}
+
+@media (max-width: 640px) {
+  .admin-page-switcher {
+    gap: 0.55rem;
+  }
+  .admin-page-switch-btn {
+    padding: 0.7rem 0.75rem;
+  }
+  .admin-page-switch-title {
+    font-size: 0.88rem;
+  }
+  .admin-page-switch-sub {
+    display: none;
+  }
+}
