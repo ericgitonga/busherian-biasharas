@@ -4288,3 +4288,151 @@ a {
     padding: 8px;
   }
 }
+
+/* Admin Business Management Table: compact fit without horizontal scroll */
+.admin-biz-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.admin-biz-table th,
+.admin-biz-table td {
+  padding: 0.65rem 0.7rem;
+  vertical-align: middle;
+}
+
+.admin-biz-table .admin-biz-id-col {
+  white-space: nowrap;
+}
+
+.admin-biz-table .admin-biz-name-col {
+  max-width: 280px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.admin-biz-table .admin-biz-cat-col {
+  max-width: 210px;
+}
+
+.admin-biz-table .admin-biz-loc-col {
+  max-width: 140px;
+}
+
+.admin-biz-table .admin-biz-status-col {
+  white-space: nowrap;
+}
+
+.admin-biz-table .admin-actions-cell {
+  text-align: right;
+  white-space: normal;
+  width: 1%;
+}
+
+.admin-actions-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.32rem;
+}
+
+.admin-actions-row {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.admin-actions-row form {
+  display: inline-flex;
+  margin: 0;
+}
+
+.admin-action-btn {
+  padding: 0.28rem 0.55rem !important;
+  font-size: 0.74rem !important;
+  line-height: 1.25 !important;
+  white-space: nowrap;
+}
+
+@media (max-width: 1120px) {
+  .admin-actions-row {
+    flex-wrap: wrap;
+  }
+}
+
+/* Admin Section 3: Clickable Registered Owners Summary Filter Pills */
+.admin-user-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  font-weight: 700;
+  text-decoration: none;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease, border-color 0.14s ease;
+}
+
+.admin-user-filter-pill:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+  filter: brightness(0.97);
+}
+
+.admin-user-filter-pill:focus-visible {
+  outline: 2px solid #1D4ED8;
+  outline-offset: 2px;
+}
+
+.admin-user-filter-pill.is-active {
+  box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.22), 0 2px 6px rgba(15, 23, 42, 0.1);
+}
+
+.admin-user-filter-pill--total {
+  background: #EFF6FF;
+  color: #1E40AF;
+  border-color: #BFDBFE;
+}
+.admin-user-filter-pill--total.is-active {
+  background: #1E40AF;
+  color: #FFFFFF;
+  border-color: #1E40AF;
+}
+
+.admin-user-filter-pill--linked {
+  background: #ECFDF5;
+  color: #065F46;
+  border-color: #A7F3D0;
+}
+.admin-user-filter-pill--linked.is-active {
+  background: #065F46;
+  color: #FFFFFF;
+  border-color: #065F46;
+}
+
+.admin-user-filter-pill--unlinked {
+  background: #FFFBEB;
+  color: #92400E;
+  border-color: #FDE68A;
+}
+.admin-user-filter-pill--unlinked.is-active {
+  background: #B45309;
+  color: #FFFFFF;
+  border-color: #B45309;
+}
+
+.admin-user-filter-pill--auth {
+  background: #F3F4F6;
+  color: #374151;
+  border-color: #E5E7EB;
+}
+.admin-user-filter-pill--auth.is-active {
+  background: #374151;
+  color: #FFFFFF;
+  border-color: #374151;
+}

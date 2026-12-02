@@ -360,6 +360,21 @@ $buildUserPageUrl = static function (int $targetPage) use ($userSearch, $userAut
     }
     return '/admin/index.php?' . http_build_query($qp) . '#registered-users';
 };
+
+$buildUserFilterUrl = static function (string $targetAuth) use ($userSearch, $usersPerPage, $searchQ, $statusFilter, $perPage, $sortCol, $sortDir): string {
+    $qp = [];
+    if ($userSearch !== '') $qp['user_q'] = $userSearch;
+    if ($targetAuth !== '') $qp['user_auth'] = $targetAuth;
+    if ($usersPerPage !== 30) $qp['user_per_page'] = $usersPerPage;
+    if ($searchQ !== '') $qp['q'] = $searchQ;
+    if ($statusFilter !== '') $qp['status'] = $statusFilter;
+    if ($perPage !== 30) $qp['per_page'] = $perPage;
+    if ($sortCol !== 'number' || $sortDir !== 'asc') {
+        $qp['sort'] = $sortCol;
+        $qp['dir'] = $sortDir;
+    }
+    return '/admin/index.php' . ($qp ? ('?' . http_build_query($qp)) : '') . '#registered-users';
+};
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -773,7 +788,7 @@ $buildUserPageUrl = static function (int $targetPage) use ($userSearch, $userAut
           $ascActive = $isSorted && $sortDir === 'asc';
           $descActive = $isSorted && $sortDir === 'desc';
           ?>
-          <th style="padding:0.75rem 1rem;text-align:<?= $align ?>;white-space:nowrap;">
+          <th style="padding:0.65rem 0.7rem;text-align:<?= $align ?>;white-space:nowrap;">
             <div style="display:inline-flex;align-items:center;gap:0.45rem;<?= $align === 'right' ? 'justify-content:flex-end;' : '' ?>">
               <span><?= $label ?></span>
               <span style="display:inline-flex;flex-direction:column;gap:1px;vertical-align:middle;line-height:1;" aria-label="Sort by <?= htmlspecialchars(strip_tags($label), ENT_QUOTES, 'UTF-8') ?>">
@@ -832,15 +847,15 @@ $buildUserPageUrl = static function (int $targetPage) use ($userSearch, $userAut
       </div>
 
       <div style="background:#fff;border:1px solid #E5E7EB;border-radius:12px;overflow-x:auto;box-shadow:0 2px 6px rgba(0,0,0,0.04);">
-        <table style="width:100%;border-collapse:collapse;font-size:0.86rem;">
+        <table class="admin-biz-table">
           <thead>
             <tr style="background:#F9FAFB;border-bottom:1px solid #E5E7EB;text-align:left;">
-              <?php $renderSortHeader('number', 'No. / Unique ID'); ?>
-              <?php $renderSortHeader('name', 'Business Name &amp; Website'); ?>
-              <?php $renderSortHeader('category', 'Category (Level 1 &rarr; Level 2)'); ?>
+              <?php $renderSortHeader('number', 'No. / ID'); ?>
+              <?php $renderSortHeader('name', 'Business &amp; Website'); ?>
+              <?php $renderSortHeader('category', 'Category'); ?>
               <?php $renderSortHeader('location', 'Location'); ?>
               <?php $renderSortHeader('status', 'Status'); ?>
-              <th style="padding:0.75rem 1rem;text-align:right;">Actions (Edit / Takedown / Delete)</th>
+              <th style="padding:0.65rem 0.7rem;text-align:right;white-space:nowrap;">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -854,14 +869,14 @@ $buildUserPageUrl = static function (int $targetPage) use ($userSearch, $userAut
                 $st = (string)$b['status'];
             ?>
               <tr data-testid="admin-business-row" data-business-id="<?= $bid ?>" style="border-bottom:1px solid #F3F4F6;">
-                <td style="padding:0.75rem 1rem;">
-                  <div style="font-weight:800;color:#114B3E;font-size:0.92rem;">#<?= (int)$b['business_number'] ?></div>
-                  <div style="font-family:monospace;font-size:0.72rem;color:#6B7280;" title="Immutable unique business_id"><?= htmlspecialchars((string)($b['business_id'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
+                <td class="admin-biz-id-col">
+                  <div style="font-weight:800;color:#114B3E;font-size:0.9rem;">#<?= (int)$b['business_number'] ?></div>
+                  <div style="font-family:monospace;font-size:0.7rem;color:#6B7280;" title="Immutable unique business_id"><?= htmlspecialchars((string)($b['business_id'] ?? ''), ENT_QUOTES, 'UTF-8') ?></div>
                 </td>
-                <td style="padding:0.75rem 1rem;">
+                <td class="admin-biz-name-col">
                   <div style="font-weight:800;color:#111827;"><?= htmlspecialchars((string)$b['name'], ENT_QUOTES, 'UTF-8') ?></div>
                   <?php if (!empty($b['website_url'])): ?>
-                    <a href="<?= htmlspecialchars((string)$b['website_url'], ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" style="font-size:0.78rem;color:#7B1113;">
+                    <a href="<?= htmlspecialchars((string)$b['website_url'], ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" style="font-size:0.76rem;color:#7B1113;overflow-wrap:anywhere;">
                       <?= htmlspecialchars((string)$b['website_url'], ENT_QUOTES, 'UTF-8') ?> &nearr;
                     </a>
                   <?php endif; ?>
@@ -872,7 +887,7 @@ $buildUserPageUrl = static function (int $targetPage) use ($userSearch, $userAut
                         : (string)($b['owner_email'] ?? '');
                     $claimUrl = OwnerAuth::generateClaimInviteUrl($bid, null, $boundOwnerEmail ?: null);
                   ?>
-                  <div style="margin-top:0.25rem;font-size:0.74rem;color:#065F46;">
+                  <div style="margin-top:0.2rem;font-size:0.73rem;color:#065F46;overflow-wrap:anywhere;">
                     <?php if (!empty($linkedOwners)): ?>
                       👤 Linked Owner: <strong><?= htmlspecialchars(implode(', ', array_column($linkedOwners, 'email')), ENT_QUOTES, 'UTF-8') ?></strong>
                     <?php elseif (!empty($b['owner_email'])): ?>
@@ -882,26 +897,26 @@ $buildUserPageUrl = static function (int $targetPage) use ($userSearch, $userAut
                     <?php endif; ?>
                   </div>
                 </td>
-                <td style="padding:0.75rem 1rem;">
+                <td class="admin-biz-cat-col">
                   <?php if (!empty($b['sector_name']) && !empty($b['specialty_name'])): ?>
                     <div style="font-weight:600;color:#114B3E;"><?= htmlspecialchars((string)$b['sector_name'], ENT_QUOTES, 'UTF-8') ?></div>
-                    <div style="font-size:0.78rem;color:#6B7280;"><?= htmlspecialchars((string)$b['specialty_name'], ENT_QUOTES, 'UTF-8') ?></div>
+                    <div style="font-size:0.76rem;color:#6B7280;"><?= htmlspecialchars((string)$b['specialty_name'], ENT_QUOTES, 'UTF-8') ?></div>
                   <?php else: ?>
-                    <div style="font-weight:700;color:#DC2626;font-size:0.78rem;background:#FEF2F2;border:1px solid #FECACA;border-radius:6px;padding:0.2rem 0.45rem;display:inline-block;">
+                    <div style="font-weight:700;color:#DC2626;font-size:0.76rem;background:#FEF2F2;border:1px solid #FECACA;border-radius:6px;padding:0.2rem 0.45rem;display:inline-block;">
                       ⚠️ Unmapped Category
                     </div>
                     <div style="font-size:0.72rem;color:#991B1B;margin-top:0.2rem;">Hidden from directory until assigned</div>
                   <?php endif; ?>
                 </td>
-                <td style="padding:0.75rem 1rem;">
+                <td class="admin-biz-loc-col">
                   <?= htmlspecialchars(trim($b['area_neighborhood'] . ', ' . $b['city_county'], ', '), ENT_QUOTES, 'UTF-8') ?>
                 </td>
-                <td style="padding:0.75rem 1rem;">
+                <td class="admin-biz-status-col">
                   <span class="badge-verified" style="background:<?= $st === 'approved' ? '#ECFDF5' : '#FEF2F2' ?>;color:<?= $st === 'approved' ? '#059669' : '#DC2626' ?>;border-color:currentColor;">
                     <?= htmlspecialchars(strtoupper($st), ENT_QUOTES, 'UTF-8') ?>
                   </span>
                 </td>
-                <td style="padding:0.75rem 1rem;text-align:right;white-space:nowrap;">
+                <td class="admin-actions-cell">
                   <?php
                     $waPhoneDigits = preg_replace('/\D+/', '', (string)($b['whatsapp_number'] ?: ($b['phone_primary'] ?? ''))) ?? '';
                     $waAccessMsg = "Hi! Use this verified Owner Access Link to set your password and edit {$b['name']} on Busherian Biasharas anytime: {$claimUrl}";
@@ -909,51 +924,59 @@ $buildUserPageUrl = static function (int $targetPage) use ($userSearch, $userAut
                         ? ('https://wa.me/' . $waPhoneDigits . '?text=' . rawurlencode($waAccessMsg))
                         : ('https://wa.me/?text=' . rawurlencode($waAccessMsg));
                   ?>
-                  <a href="<?= htmlspecialchars($waShareHref, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" class="btn btn-outline" style="padding:0.35rem 0.6rem;font-size:0.75rem;color:#065F46;border-color:#059669;background:#ECFDF5;" title="Send 1-Click Set-Password &amp; Edit Link via WhatsApp">
-                    💬 WhatsApp Link
-                  </a>
-                  <button type="button" data-copy-claim="<?= htmlspecialchars($claimUrl, ENT_QUOTES, 'UTF-8') ?>" data-biz-name="<?= htmlspecialchars((string)$b['name'], ENT_QUOTES, 'UTF-8') ?>" class="btn btn-outline" style="padding:0.35rem 0.65rem;font-size:0.75rem;color:#114B3E;border-color:#114B3E;" title="Copy 1-Click Owner Claim &amp; Password Setup Link">
-                    🔗 Claim Link
-                  </button>
-                  <a href="/admin/edit-business.php?id=<?= $bid ?>" class="btn btn-outline" style="padding:0.35rem 0.65rem;font-size:0.78rem;">
-                    ✏️ Edit
-                  </a>
-                  <?php if ($st === 'approved'): ?>
-                    <form method="POST" action="/admin/index.php" style="display:inline;" onsubmit="return confirm('Unpublish / take down this business from the public directory?');">
-                      <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($tokens['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
-                      <input type="hidden" name="business_id" value="<?= $bid ?>">
-                      <input type="hidden" name="admin_action" value="unpublish">
-                      <button type="submit" class="btn btn-outline" style="padding:0.35rem 0.65rem;font-size:0.78rem;color:#D97706;border-color:#F59E0B;">
-                        ⏸️ Take Down
+                  <div class="admin-actions-stack">
+                    <div class="admin-actions-row">
+                      <a href="<?= htmlspecialchars($waShareHref, ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer" class="btn btn-outline admin-action-btn" style="color:#065F46;border-color:#059669;background:#ECFDF5;" title="Send 1-Click Set-Password &amp; Edit Link via WhatsApp">
+                        💬 WhatsApp Link
+                      </a>
+                      <button type="button" data-copy-claim="<?= htmlspecialchars($claimUrl, ENT_QUOTES, 'UTF-8') ?>" data-biz-name="<?= htmlspecialchars((string)$b['name'], ENT_QUOTES, 'UTF-8') ?>" class="btn btn-outline admin-action-btn" style="color:#114B3E;border-color:#114B3E;" title="Copy 1-Click Owner Claim &amp; Password Setup Link">
+                        🔗 Claim Link
                       </button>
-                    </form>
-                  <?php elseif ($st === 'quarantined_dpa'): ?>
-                    <form method="POST" action="/admin/index.php" style="display:inline;">
-                      <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($tokens['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
-                      <input type="hidden" name="business_id" value="<?= $bid ?>">
-                      <input type="hidden" name="admin_action" value="restore_quarantined">
-                      <button type="submit" data-testid="admin-restore-quarantined-btn" class="btn btn-green" style="padding:0.35rem 0.65rem;font-size:0.78rem;">
-                        ✓ Restore
-                      </button>
-                    </form>
-                  <?php else: ?>
-                    <form method="POST" action="/admin/index.php" style="display:inline;">
-                      <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($tokens['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
-                      <input type="hidden" name="business_id" value="<?= $bid ?>">
-                      <input type="hidden" name="admin_action" value="approve">
-                      <button type="submit" class="btn btn-green" style="padding:0.35rem 0.65rem;font-size:0.78rem;">
-                        ✓ Republish
-                      </button>
-                    </form>
-                  <?php endif; ?>
+                    </div>
+                    <div class="admin-actions-row">
+                      <a href="/admin/edit-business.php?id=<?= $bid ?>" class="btn btn-outline admin-action-btn">
+                        ✏️ Edit
+                      </a>
+                      <?php if ($st === 'approved'): ?>
+                        <form method="POST" action="/admin/index.php" onsubmit="return confirm('Unpublish / take down this business from the public directory?');">
+                          <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($tokens['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
+                          <input type="hidden" name="business_id" value="<?= $bid ?>">
+                          <input type="hidden" name="admin_action" value="unpublish">
+                          <button type="submit" class="btn btn-outline admin-action-btn" style="color:#D97706;border-color:#F59E0B;">
+                            ⏸️ Take Down
+                          </button>
+                        </form>
+                      <?php elseif ($st === 'quarantined_dpa'): ?>
+                        <form method="POST" action="/admin/index.php">
+                          <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($tokens['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
+                          <input type="hidden" name="business_id" value="<?= $bid ?>">
+                          <input type="hidden" name="admin_action" value="restore_quarantined">
+                          <button type="submit" data-testid="admin-restore-quarantined-btn" class="btn btn-green admin-action-btn">
+                            ✓ Restore
+                          </button>
+                        </form>
+                      <?php else: ?>
+                        <form method="POST" action="/admin/index.php">
+                          <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($tokens['csrf_token'], ENT_QUOTES, 'UTF-8') ?>">
+                          <input type="hidden" name="business_id" value="<?= $bid ?>">
+                          <input type="hidden" name="admin_action" value="approve">
+                          <button type="submit" class="btn btn-green admin-action-btn">
+                            ✓ Republish
+                          </button>
+                        </form>
+                      <?php endif; ?>
 
-                  <button type="button" class="btn btn-crimson" style="padding:0.35rem 0.65rem;font-size:0.78rem;"
-                    data-open-delete-modal="1"
-                    data-delete-biz-id="<?= $bid ?>"
-                    data-delete-biz-name="<?= htmlspecialchars((string)$b['name'], ENT_QUOTES, 'UTF-8') ?>"
-                    data-delete-action-url="/admin/index.php">
-                    🗑️ Delete Listing
-                  </button>
+                      <button type="button" class="btn btn-crimson admin-action-btn"
+                        title="Delete Listing"
+                        aria-label="Delete Listing"
+                        data-open-delete-modal="1"
+                        data-delete-biz-id="<?= $bid ?>"
+                        data-delete-biz-name="<?= htmlspecialchars((string)$b['name'], ENT_QUOTES, 'UTF-8') ?>"
+                        data-delete-action-url="/admin/index.php">
+                        🗑️ Delete
+                      </button>
+                    </div>
+                  </div>
                 </td>
               </tr>
             <?php endforeach; ?>
@@ -1011,22 +1034,42 @@ $buildUserPageUrl = static function (int $targetPage) use ($userSearch, $userAut
           </div>
         </div>
 
-        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
-          <span style="font-size:0.75rem;background:#EFF6FF;color:#1E40AF;padding:0.25rem 0.65rem;border-radius:999px;font-weight:700;border:1px solid #BFDBFE;">
+        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;" role="group" aria-label="Filter registered user accounts">
+          <a href="<?= htmlspecialchars($buildUserFilterUrl(''), ENT_QUOTES, 'UTF-8') ?>"
+             data-testid="admin-user-filter-total"
+             class="admin-user-filter-pill admin-user-filter-pill--total<?= $userAuthFilter === '' ? ' is-active' : '' ?>"
+             <?= $userAuthFilter === '' ? 'aria-current="true"' : '' ?>
+             title="Show all registered user accounts">
             👥 Total: <?= $totalOwnersCount ?>
-          </span>
-          <span style="font-size:0.75rem;background:#ECFDF5;color:#065F46;padding:0.25rem 0.65rem;border-radius:999px;font-weight:700;border:1px solid #A7F3D0;">
+          </a>
+          <a href="<?= htmlspecialchars($buildUserFilterUrl($userAuthFilter === 'linked' ? '' : 'linked'), ENT_QUOTES, 'UTF-8') ?>"
+             data-testid="admin-user-filter-linked"
+             class="admin-user-filter-pill admin-user-filter-pill--linked<?= $userAuthFilter === 'linked' ? ' is-active' : '' ?>"
+             <?= $userAuthFilter === 'linked' ? 'aria-current="true"' : '' ?>
+             title="<?= $userAuthFilter === 'linked' ? 'Clear filter (show all accounts)' : 'Filter to accounts linked to a business' ?>">
             🏢 Linked: <?= $linkedOwnersCount ?>
-          </span>
-          <span style="font-size:0.75rem;background:#FFFBEB;color:#92400E;padding:0.25rem 0.65rem;border-radius:999px;font-weight:700;border:1px solid #FDE68A;">
+          </a>
+          <a href="<?= htmlspecialchars($buildUserFilterUrl($userAuthFilter === 'unlinked' ? '' : 'unlinked'), ENT_QUOTES, 'UTF-8') ?>"
+             data-testid="admin-user-filter-unlinked"
+             class="admin-user-filter-pill admin-user-filter-pill--unlinked<?= $userAuthFilter === 'unlinked' ? ' is-active' : '' ?>"
+             <?= $userAuthFilter === 'unlinked' ? 'aria-current="true"' : '' ?>
+             title="<?= $userAuthFilter === 'unlinked' ? 'Clear filter (show all accounts)' : 'Filter to unlinked accounts' ?>">
             ⏳ Unlinked: <?= $unlinkedOwnersCount ?>
-          </span>
-          <span style="font-size:0.75rem;background:#F3F4F6;color:#374151;padding:0.25rem 0.65rem;border-radius:999px;font-weight:700;border:1px solid #E5E7EB;">
+          </a>
+          <a href="<?= htmlspecialchars($buildUserFilterUrl($userAuthFilter === 'google' ? '' : 'google'), ENT_QUOTES, 'UTF-8') ?>"
+             data-testid="admin-user-filter-google"
+             class="admin-user-filter-pill admin-user-filter-pill--auth<?= $userAuthFilter === 'google' ? ' is-active' : '' ?>"
+             <?= $userAuthFilter === 'google' ? 'aria-current="true"' : '' ?>
+             title="<?= $userAuthFilter === 'google' ? 'Clear filter (show all accounts)' : 'Filter to Google SSO accounts' ?>">
             🌐 Google SSO: <?= $googleOwnersCount ?>
-          </span>
-          <span style="font-size:0.75rem;background:#F3F4F6;color:#374151;padding:0.25rem 0.65rem;border-radius:999px;font-weight:700;border:1px solid #E5E7EB;">
+          </a>
+          <a href="<?= htmlspecialchars($buildUserFilterUrl($userAuthFilter === 'password' ? '' : 'password'), ENT_QUOTES, 'UTF-8') ?>"
+             data-testid="admin-user-filter-password"
+             class="admin-user-filter-pill admin-user-filter-pill--auth<?= $userAuthFilter === 'password' ? ' is-active' : '' ?>"
+             <?= $userAuthFilter === 'password' ? 'aria-current="true"' : '' ?>
+             title="<?= $userAuthFilter === 'password' ? 'Clear filter (show all accounts)' : 'Filter to Password-authenticated accounts' ?>">
             🔑 Password: <?= $passwordOwnersCount ?>
-          </span>
+          </a>
         </div>
       </div>
 
