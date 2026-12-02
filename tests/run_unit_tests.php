@@ -6397,12 +6397,12 @@ assertTrue(
 );
 
 // 71e (#507): admin user search uses distinct parameter placeholders for MySQL native prepares
-$adminPhp71 = (string)file_get_contents(dirname(__DIR__) . '/public/admin/index.php');
+$adminUsersPhp71 = (string)file_get_contents(dirname(__DIR__) . '/public/admin/users.php');
 assertTrue(
-    str_contains($adminPhp71, ':uq_em') &&
-    str_contains($adminPhp71, ':uq_fn') &&
-    str_contains($adminPhp71, ':uq_ph'),
-    '71e (#507): admin/index.php uses distinct named placeholders for MySQL native prepared statements'
+    str_contains($adminUsersPhp71, ':uq_em') &&
+    str_contains($adminUsersPhp71, ':uq_fn') &&
+    str_contains($adminUsersPhp71, ':uq_ph'),
+    '71e (#507): admin/users.php uses distinct named placeholders for MySQL native prepared statements'
 );
 
 // =========================================================================
@@ -6769,16 +6769,36 @@ assertTrue(
     '75: Admin business table uses compact 2-row wrapped action stack to avoid horizontal scrolling'
 );
 
-// 76: Admin Registered Owners summary pills are interactive filter links wired to user_auth
+// 76: Admin Registered Owners summary pills are interactive filter links wired to user_auth on dedicated /admin/users.php page
+$adminUsersLayoutSrc = (string)file_get_contents(dirname(__DIR__) . '/public/admin/users.php');
 assertTrue(
-    str_contains($adminIdxLayoutSrc, 'data-testid="admin-user-filter-total"') &&
-    str_contains($adminIdxLayoutSrc, 'data-testid="admin-user-filter-linked"') &&
-    str_contains($adminIdxLayoutSrc, 'data-testid="admin-user-filter-unlinked"') &&
-    str_contains($adminIdxLayoutSrc, 'data-testid="admin-user-filter-google"') &&
-    str_contains($adminIdxLayoutSrc, 'data-testid="admin-user-filter-password"') &&
-    str_contains($adminIdxLayoutSrc, '$buildUserFilterUrl') &&
+    str_contains($adminUsersLayoutSrc, 'data-testid="admin-user-filter-total"') &&
+    str_contains($adminUsersLayoutSrc, 'data-testid="admin-user-filter-linked"') &&
+    str_contains($adminUsersLayoutSrc, 'data-testid="admin-user-filter-unlinked"') &&
+    str_contains($adminUsersLayoutSrc, 'data-testid="admin-user-filter-google"') &&
+    str_contains($adminUsersLayoutSrc, 'data-testid="admin-user-filter-password"') &&
+    str_contains($adminUsersLayoutSrc, '$buildUserFilterUrl') &&
     str_contains($appCssLayoutSrc, '.admin-user-filter-pill'),
-    '76: Admin Section 3 summary pills (Total, Linked, Unlinked, Google SSO, Password) are clickable user_auth filter links'
+    '76: Admin Registered Users page summary pills (Total, Linked, Unlinked, Google SSO, Password) are clickable user_auth filter links'
+);
+
+// 77: Admin console splits Registered Users (/admin/users.php, left button) and Registered Businesses (/admin/index.php, right button) into separate complete pages
+$idxUsersBtnPos = strpos($adminIdxLayoutSrc, 'data-testid="admin-nav-users"');
+$idxBizBtnPos = strpos($adminIdxLayoutSrc, 'data-testid="admin-nav-businesses"');
+$usrUsersBtnPos = strpos($adminUsersLayoutSrc, 'data-testid="admin-nav-users"');
+$usrBizBtnPos = strpos($adminUsersLayoutSrc, 'data-testid="admin-nav-businesses"');
+assertTrue(
+    str_contains($adminUsersLayoutSrc, 'AdminAuth::requireAdmin();') &&
+    $idxUsersBtnPos !== false && $idxBizBtnPos !== false && $idxUsersBtnPos < $idxBizBtnPos &&
+    $usrUsersBtnPos !== false && $usrBizBtnPos !== false && $usrUsersBtnPos < $usrBizBtnPos &&
+    str_contains($adminIdxLayoutSrc, 'href="/admin/users.php"') &&
+    str_contains($adminUsersLayoutSrc, 'href="/admin/index.php"') &&
+    !str_contains($adminIdxLayoutSrc, 'data-testid="admin-registered-users-section"') &&
+    !str_contains($adminUsersLayoutSrc, 'id="manage-businesses"') &&
+    str_contains($adminIdxLayoutSrc, "header('Location: /admin/users.php'") &&
+    str_contains($appCssLayoutSrc, '.admin-page-switcher') &&
+    str_contains($appCssLayoutSrc, '.admin-page-switch-btn'),
+    '77: Admin console exposes separate Registered Users (left) and Registered Businesses (right) pages with top switcher buttons'
 );
 
 if ($initialDriver === 'sqlite') {

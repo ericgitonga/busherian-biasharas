@@ -444,7 +444,7 @@ def test_privacy_and_dpa_takedown_pages():
     assert "quarantined_dpa" not in html_td
     assert 'name="form_sig"' in html_td
 
-    for protected_admin_path in ("/admin/index.php", "/admin/add-business.php", "/admin/metrics.php"):
+    for protected_admin_path in ("/admin/index.php", "/admin/users.php", "/admin/add-business.php", "/admin/metrics.php"):
         st_adm, html_adm, _ = _request(protected_admin_path)
         assert st_adm == 401, f"Expected 401 on unauthenticated {protected_admin_path}, got {st_adm}"
         assert "Temporary Vetting Credentials" not in html_adm
