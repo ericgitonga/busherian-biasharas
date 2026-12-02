@@ -4288,3 +4288,77 @@ a {
     padding: 8px;
   }
 }
+
+/* Admin Business Management Table: compact fit without horizontal scroll */
+.admin-biz-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.admin-biz-table th,
+.admin-biz-table td {
+  padding: 0.65rem 0.7rem;
+  vertical-align: middle;
+}
+
+.admin-biz-table .admin-biz-id-col {
+  white-space: nowrap;
+}
+
+.admin-biz-table .admin-biz-name-col {
+  max-width: 280px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.admin-biz-table .admin-biz-cat-col {
+  max-width: 210px;
+}
+
+.admin-biz-table .admin-biz-loc-col {
+  max-width: 140px;
+}
+
+.admin-biz-table .admin-biz-status-col {
+  white-space: nowrap;
+}
+
+.admin-biz-table .admin-actions-cell {
+  text-align: right;
+  white-space: normal;
+  width: 1%;
+}
+
+.admin-actions-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.32rem;
+}
+
+.admin-actions-row {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.admin-actions-row form {
+  display: inline-flex;
+  margin: 0;
+}
+
+.admin-action-btn {
+  padding: 0.28rem 0.55rem !important;
+  font-size: 0.74rem !important;
+  line-height: 1.25 !important;
+  white-space: nowrap;
+}
+
+@media (max-width: 1120px) {
+  .admin-actions-row {
+    flex-wrap: wrap;
+  }
+}

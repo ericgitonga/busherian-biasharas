@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.48.3] - 2026-12-02
+
+### Improved
+- **Admin Business Records Table — Zero Horizontal Scroll**:
+  - Replaced single-row `white-space: nowrap` button overflow in `public/admin/index.php` with a compact, right-aligned two-row action stack (`.admin-actions-stack` in `public/assets/css/app.css`): Row 1 groups owner access links (`💬 WhatsApp Link`, `🔗 Claim Link`) and Row 2 groups listing controls (`✏️ Edit`, `⏸️ Take Down` / `✓ Restore` / `✓ Republish`, `🗑️ Delete`).
+  - Tightened table column headers, horizontal cell padding, and URL/owner-email wrapping (`overflow-wrap: anywhere`) so every column and action button fits inside desktop viewports without horizontal scrolling.
+  - Added regression assertion #75 in `tests/run_unit_tests.php`.
+
 ## [0.48.2] - 2026-11-29
 
 ### Security & Hardening
