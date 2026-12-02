@@ -6756,6 +6756,19 @@ VettingPurger::deleteBusiness($pdo, $bizUnapproved322, 'admin_dashboard', 'audit
 VettingPurger::deleteBusiness($pdo, $bizApproved322, 'admin_dashboard', 'audit_cleanup_322b');
 OwnerAuth::deleteOwnerAccountAndData($pdo, $ownerId321, true, '198.51.100.321');
 
+// 75: Admin Manage Existing Business Records table stacks actions into compact two-row layout without forcing horizontal scroll
+$adminIdxLayoutSrc = (string)file_get_contents(dirname(__DIR__) . '/public/admin/index.php');
+$appCssLayoutSrc = (string)file_get_contents(dirname(__DIR__) . '/public/assets/css/app.css');
+assertTrue(
+    str_contains($adminIdxLayoutSrc, 'class="admin-biz-table"') &&
+    str_contains($adminIdxLayoutSrc, 'class="admin-actions-cell"') &&
+    str_contains($adminIdxLayoutSrc, 'class="admin-actions-stack"') &&
+    !str_contains($adminIdxLayoutSrc, '<td style="padding:0.75rem 1rem;text-align:right;white-space:nowrap;">') &&
+    str_contains($appCssLayoutSrc, '.admin-actions-stack') &&
+    str_contains($appCssLayoutSrc, '.admin-action-btn'),
+    '75: Admin business table uses compact 2-row wrapped action stack to avoid horizontal scrolling'
+);
+
 if ($initialDriver === 'sqlite') {
     @unlink($unitTempSqlite);
 }
