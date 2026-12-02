@@ -4362,3 +4362,77 @@ a {
     flex-wrap: wrap;
   }
 }
+
+/* Admin Section 3: Clickable Registered Owners Summary Filter Pills */
+.admin-user-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  font-weight: 700;
+  text-decoration: none;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease, border-color 0.14s ease;
+}
+
+.admin-user-filter-pill:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+  filter: brightness(0.97);
+}
+
+.admin-user-filter-pill:focus-visible {
+  outline: 2px solid #1D4ED8;
+  outline-offset: 2px;
+}
+
+.admin-user-filter-pill.is-active {
+  box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.22), 0 2px 6px rgba(15, 23, 42, 0.1);
+}
+
+.admin-user-filter-pill--total {
+  background: #EFF6FF;
+  color: #1E40AF;
+  border-color: #BFDBFE;
+}
+.admin-user-filter-pill--total.is-active {
+  background: #1E40AF;
+  color: #FFFFFF;
+  border-color: #1E40AF;
+}
+
+.admin-user-filter-pill--linked {
+  background: #ECFDF5;
+  color: #065F46;
+  border-color: #A7F3D0;
+}
+.admin-user-filter-pill--linked.is-active {
+  background: #065F46;
+  color: #FFFFFF;
+  border-color: #065F46;
+}
+
+.admin-user-filter-pill--unlinked {
+  background: #FFFBEB;
+  color: #92400E;
+  border-color: #FDE68A;
+}
+.admin-user-filter-pill--unlinked.is-active {
+  background: #B45309;
+  color: #FFFFFF;
+  border-color: #B45309;
+}
+
+.admin-user-filter-pill--auth {
+  background: #F3F4F6;
+  color: #374151;
+  border-color: #E5E7EB;
+}
+.admin-user-filter-pill--auth.is-active {
+  background: #374151;
+  color: #FFFFFF;
+  border-color: #374151;
+}
