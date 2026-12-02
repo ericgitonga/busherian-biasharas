@@ -360,6 +360,21 @@ $buildUserPageUrl = static function (int $targetPage) use ($userSearch, $userAut
     }
     return '/admin/index.php?' . http_build_query($qp) . '#registered-users';
 };
+
+$buildUserFilterUrl = static function (string $targetAuth) use ($userSearch, $usersPerPage, $searchQ, $statusFilter, $perPage, $sortCol, $sortDir): string {
+    $qp = [];
+    if ($userSearch !== '') $qp['user_q'] = $userSearch;
+    if ($targetAuth !== '') $qp['user_auth'] = $targetAuth;
+    if ($usersPerPage !== 30) $qp['user_per_page'] = $usersPerPage;
+    if ($searchQ !== '') $qp['q'] = $searchQ;
+    if ($statusFilter !== '') $qp['status'] = $statusFilter;
+    if ($perPage !== 30) $qp['per_page'] = $perPage;
+    if ($sortCol !== 'number' || $sortDir !== 'asc') {
+        $qp['sort'] = $sortCol;
+        $qp['dir'] = $sortDir;
+    }
+    return '/admin/index.php' . ($qp ? ('?' . http_build_query($qp)) : '') . '#registered-users';
+};
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -1019,22 +1034,42 @@ $buildUserPageUrl = static function (int $targetPage) use ($userSearch, $userAut
           </div>
         </div>
 
-        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
-          <span style="font-size:0.75rem;background:#EFF6FF;color:#1E40AF;padding:0.25rem 0.65rem;border-radius:999px;font-weight:700;border:1px solid #BFDBFE;">
+        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;" role="group" aria-label="Filter registered user accounts">
+          <a href="<?= htmlspecialchars($buildUserFilterUrl(''), ENT_QUOTES, 'UTF-8') ?>"
+             data-testid="admin-user-filter-total"
+             class="admin-user-filter-pill admin-user-filter-pill--total<?= $userAuthFilter === '' ? ' is-active' : '' ?>"
+             <?= $userAuthFilter === '' ? 'aria-current="true"' : '' ?>
+             title="Show all registered user accounts">
             👥 Total: <?= $totalOwnersCount ?>
-          </span>
-          <span style="font-size:0.75rem;background:#ECFDF5;color:#065F46;padding:0.25rem 0.65rem;border-radius:999px;font-weight:700;border:1px solid #A7F3D0;">
+          </a>
+          <a href="<?= htmlspecialchars($buildUserFilterUrl($userAuthFilter === 'linked' ? '' : 'linked'), ENT_QUOTES, 'UTF-8') ?>"
+             data-testid="admin-user-filter-linked"
+             class="admin-user-filter-pill admin-user-filter-pill--linked<?= $userAuthFilter === 'linked' ? ' is-active' : '' ?>"
+             <?= $userAuthFilter === 'linked' ? 'aria-current="true"' : '' ?>
+             title="<?= $userAuthFilter === 'linked' ? 'Clear filter (show all accounts)' : 'Filter to accounts linked to a business' ?>">
             🏢 Linked: <?= $linkedOwnersCount ?>
-          </span>
-          <span style="font-size:0.75rem;background:#FFFBEB;color:#92400E;padding:0.25rem 0.65rem;border-radius:999px;font-weight:700;border:1px solid #FDE68A;">
+          </a>
+          <a href="<?= htmlspecialchars($buildUserFilterUrl($userAuthFilter === 'unlinked' ? '' : 'unlinked'), ENT_QUOTES, 'UTF-8') ?>"
+             data-testid="admin-user-filter-unlinked"
+             class="admin-user-filter-pill admin-user-filter-pill--unlinked<?= $userAuthFilter === 'unlinked' ? ' is-active' : '' ?>"
+             <?= $userAuthFilter === 'unlinked' ? 'aria-current="true"' : '' ?>
+             title="<?= $userAuthFilter === 'unlinked' ? 'Clear filter (show all accounts)' : 'Filter to unlinked accounts' ?>">
             ⏳ Unlinked: <?= $unlinkedOwnersCount ?>
-          </span>
-          <span style="font-size:0.75rem;background:#F3F4F6;color:#374151;padding:0.25rem 0.65rem;border-radius:999px;font-weight:700;border:1px solid #E5E7EB;">
+          </a>
+          <a href="<?= htmlspecialchars($buildUserFilterUrl($userAuthFilter === 'google' ? '' : 'google'), ENT_QUOTES, 'UTF-8') ?>"
+             data-testid="admin-user-filter-google"
+             class="admin-user-filter-pill admin-user-filter-pill--auth<?= $userAuthFilter === 'google' ? ' is-active' : '' ?>"
+             <?= $userAuthFilter === 'google' ? 'aria-current="true"' : '' ?>
+             title="<?= $userAuthFilter === 'google' ? 'Clear filter (show all accounts)' : 'Filter to Google SSO accounts' ?>">
             🌐 Google SSO: <?= $googleOwnersCount ?>
-          </span>
-          <span style="font-size:0.75rem;background:#F3F4F6;color:#374151;padding:0.25rem 0.65rem;border-radius:999px;font-weight:700;border:1px solid #E5E7EB;">
+          </a>
+          <a href="<?= htmlspecialchars($buildUserFilterUrl($userAuthFilter === 'password' ? '' : 'password'), ENT_QUOTES, 'UTF-8') ?>"
+             data-testid="admin-user-filter-password"
+             class="admin-user-filter-pill admin-user-filter-pill--auth<?= $userAuthFilter === 'password' ? ' is-active' : '' ?>"
+             <?= $userAuthFilter === 'password' ? 'aria-current="true"' : '' ?>
+             title="<?= $userAuthFilter === 'password' ? 'Clear filter (show all accounts)' : 'Filter to Password-authenticated accounts' ?>">
             🔑 Password: <?= $passwordOwnersCount ?>
-          </span>
+          </a>
         </div>
       </div>
 

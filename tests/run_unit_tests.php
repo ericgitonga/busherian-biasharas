@@ -6769,6 +6769,18 @@ assertTrue(
     '75: Admin business table uses compact 2-row wrapped action stack to avoid horizontal scrolling'
 );
 
+// 76: Admin Registered Owners summary pills are interactive filter links wired to user_auth
+assertTrue(
+    str_contains($adminIdxLayoutSrc, 'data-testid="admin-user-filter-total"') &&
+    str_contains($adminIdxLayoutSrc, 'data-testid="admin-user-filter-linked"') &&
+    str_contains($adminIdxLayoutSrc, 'data-testid="admin-user-filter-unlinked"') &&
+    str_contains($adminIdxLayoutSrc, 'data-testid="admin-user-filter-google"') &&
+    str_contains($adminIdxLayoutSrc, 'data-testid="admin-user-filter-password"') &&
+    str_contains($adminIdxLayoutSrc, '$buildUserFilterUrl') &&
+    str_contains($appCssLayoutSrc, '.admin-user-filter-pill'),
+    '76: Admin Section 3 summary pills (Total, Linked, Unlinked, Google SSO, Password) are clickable user_auth filter links'
+);
+
 if ($initialDriver === 'sqlite') {
     @unlink($unitTempSqlite);
 }

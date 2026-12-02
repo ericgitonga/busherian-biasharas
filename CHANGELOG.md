@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.48.4] - 2026-12-02
+
+### Improved
+- **Clickable Registered Owners Summary Filter Pills (`public/admin/index.php`, `public/assets/css/app.css`)**:
+  - Converted the five Section 3 summary badges (**Total**, **Linked**, **Unlinked**, **Google SSO**, **Password**) into interactive filter buttons wired to `user_auth` (preserving active search and Section 2 parameters, toggling back to all accounts when clicking an active pill, and highlighting the active selection).
+  - Aligned `public/sw.js` `CACHE_VERSION` (`bbiz-pwa-v0.48.4`) with `VERSION` and added regression test #76 in `tests/run_unit_tests.php`.
+
 ## [0.48.3] - 2026-12-02
 
 ### Improved
