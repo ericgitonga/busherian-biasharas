@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.48.6] - 2026-12-15
+
+### Security & Infrastructure
+- **Trusted Cloudflare Proxy Real-IP Resolution (#533)**:
+  - Upgraded `bbiz_client_ip()` in `src/bootstrap.php` (with new `bbiz_normalize_ip()`, `bbiz_ip_in_cidr()`, and `bbiz_is_trusted_cloudflare_proxy()` helpers) to resolve real visitor IPs from `HTTP_CF_CONNECTING_IP` **strictly when `REMOTE_ADDR` matches Cloudflare's official published IPv4/IPv6 proxy CIDRs** (unwrapping IPv4-mapped IPv6 peers cleanly and ignoring spoofed `CF-Connecting-IP` headers from untrusted origins).
+  - Routed all client IP lookups across `src/Services/` (`AdminAuth.php`, `OwnerAuth.php`, `PreprodSandbox.php`) and `public/` (`submit.php`, `takedown.php`, `admin/*`, `owner/*`, `api/*`) through `bbiz_client_ip()` so enabling Cloudflare proxy in front of Angryhosting preserves per-visitor `AntiSpamGate`, Concierge, and auth rate limits.
+  - Aligned `public/sw.js` `CACHE_VERSION` (`bbiz-pwa-v0.48.6`) and added unit regression assertions #78a–#78h in `tests/run_unit_tests.php`.
+
 ## [0.48.5] - 2026-12-02
 
 ### Improved

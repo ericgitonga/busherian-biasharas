@@ -31,7 +31,7 @@ if ($visitorId !== '' && !preg_match('/^[a-zA-Z0-9_\-]{8,64}$/', $visitorId)) {
 
 try {
     $pdo = Database::getConnection();
-    $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $clientIp = bbiz_client_ip();
     $rate = AntiSpamGate::checkAndRecordRateLimit($pdo, $clientIp, 'analytics_consent', 30, 120, 1500);
     if (!$rate['allowed']) {
         http_response_code(429);

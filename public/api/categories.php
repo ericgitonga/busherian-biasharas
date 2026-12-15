@@ -11,7 +11,7 @@ bbiz_send_security_headers(true);
 
 try {
     $pdo = Database::getConnection();
-    $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $clientIp = bbiz_client_ip();
     $catBudget = AntiSpamGate::checkAuthAttemptAllowed($pdo, $clientIp, 'api_categories_read', '', 150, 2000, 150, 2000);
     if (!$catBudget['allowed']) {
         http_response_code(429);

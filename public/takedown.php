@@ -56,7 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'confi
             $bStmt = $pdo->prepare("SELECT * FROM businesses WHERE id = :id LIMIT 1");
             $bStmt->execute([':id' => $cBizId]);
             $bRow = $bStmt->fetch() ?: ['id' => $cBizId, 'name' => "Listing #{$cBizId}"];
-            $confirmIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+            $confirmIp = bbiz_client_ip();
             if (AntiSpamGate::checkAndRecordOutboundMailQuota($pdo, $confirmIp, null, false)['allowed']) {
                 Mailer::notifyAdminTakedownRequest($pdo, (array)$bRow, (array)$confirmed, 'owner_quarantined');
             }
@@ -83,7 +83,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'confi
     if (!AntiSpamGate::verifyCsrfToken($csrf)) {
         $error = 'Invalid security token. Please reload the page.';
     } else {
-        $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+        $clientIp = bbiz_client_ip();
         $spamPayload = [
             'website' => $_POST['website'] ?? '',
             'form_ts' => $_POST['form_ts'] ?? 0,

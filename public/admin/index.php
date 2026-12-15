@@ -113,7 +113,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$delInfo || $typedConfirm !== trim((string)$delInfo['name'])) {
                 $flashErr = 'Deletion cancelled: You must type the exact business name to confirm permanent deletion.';
             } else {
-                $adminClientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+                $adminClientIp = bbiz_client_ip();
                 $mediaNote = '';
                 try {
                     VettingPurger::deleteBusiness($pdo, $targetId, 'admin_dashboard', 'admin_console', $adminClientIp);
@@ -124,19 +124,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flashMsg = "Permanently deleted '{$delInfo['name']}' (#{$delInfo['business_number']}, ID: {$delInfo['business_id']}). {$totalNow} business listing(s) remain active with stable Business Numbers.{$mediaNote}";
             }
         } elseif ($adminAction === 'unpublish') {
-            $adminClientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+            $adminClientIp = bbiz_client_ip();
             VettingPurger::quarantineBusinessDpa($pdo, $targetId, 'admin_dashboard', 'admin_console', $adminClientIp);
             $flashMsg = "Business #{$targetId} has been unpublished (moved to reversible quarantine).";
         } elseif ($adminAction === 'restore_quarantined') {
-            $adminClientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+            $adminClientIp = bbiz_client_ip();
             $restoredStatus = VettingPurger::restoreQuarantinedBusiness($pdo, $targetId, 'admin_dashboard', 'admin_console', $adminClientIp);
             $flashMsg = "Business #{$targetId} restored from quarantine back to '{$restoredStatus}' status.";
         } elseif ($adminAction === 'approve') {
-            $adminClientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+            $adminClientIp = bbiz_client_ip();
             VettingPurger::approveBusiness($pdo, $targetId, null, 'admin_dashboard', 'admin_console', $adminClientIp);
             $flashMsg = "Business #{$targetId} approved and published (vetting credentials purged).";
         } elseif ($adminAction === 'reject') {
-            $adminClientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+            $adminClientIp = bbiz_client_ip();
             VettingPurger::rejectBusiness($pdo, $targetId, 'admin_dashboard', 'admin_console', $adminClientIp);
             $flashMsg = "Business #{$targetId} rejected (vetting credentials purged).";
         }

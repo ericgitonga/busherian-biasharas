@@ -264,7 +264,7 @@ final class AdminAuth
         if ($headerToken !== '' && self::isHeaderTokenEnabled()) {
             try {
                 $conn = $pdo ?? Database::getConnection();
-                $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+                $clientIp = \bbiz_client_ip();
                 $rate = AntiSpamGate::checkAuthAttemptAllowed(
                     $conn,
                     $clientIp,

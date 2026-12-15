@@ -44,7 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
     } elseif ($typedEmail === '' || $typedEmail !== strtolower(trim((string)$owner['email']))) {
         $profileError = 'Account deletion cancelled: Please type your exact signed-in email address to confirm permanent erasure.';
     } else {
-        $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+        $clientIp = bbiz_client_ip();
         try {
             $erasureRes = OwnerAuth::deleteOwnerAccountAndData($pdo, (int)$owner['id'], $deleteSoleListings, $clientIp);
             if (!empty($erasureRes['incomplete_media_biz_ids']) || !empty($erasureRes['pending_media_obligations'])) {
@@ -76,7 +76,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
             $profileError = 'Deletion cancelled: You must type the exact business name to confirm permanent deletion.';
         } else {
             try {
-                $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+                $clientIp = bbiz_client_ip();
                 VettingPurger::deleteBusiness($pdo, $delBizId, 'owner_portal', (string)$owner['email'], $clientIp);
                 $profileSaved = "Permanently deleted '{$actualName}' from the directory.";
             } catch (\Throwable $delErr) {

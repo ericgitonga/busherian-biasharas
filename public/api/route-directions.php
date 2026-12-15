@@ -26,7 +26,7 @@ if (
 
 try {
     $pdo = Database::getConnection();
-    $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $clientIp = bbiz_client_ip();
     $rate = AntiSpamGate::checkAndRecordRateLimit($pdo, $clientIp, 'route_directions', 30, 150, 600);
     if (!$rate['allowed']) {
         http_response_code(429);

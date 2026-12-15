@@ -47,7 +47,7 @@ if ($rawUrl === '' || strlen($rawUrl) > 2048) {
 
 try {
     $pdo = Database::getConnection();
-    $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $clientIp = bbiz_client_ip();
     $rate = $isAdmin ? ['allowed' => true] : AntiSpamGate::checkAndRecordRateLimit($pdo, $clientIp, 'autofill_url', 10, 30, 60);
     if (!$rate['allowed']) {
         http_response_code(429);
