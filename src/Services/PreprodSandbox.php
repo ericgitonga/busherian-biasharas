@@ -409,7 +409,7 @@ final class PreprodSandbox
             if (!AntiSpamGate::verifyCsrfToken($csrf)) {
                 $gateError = 'Invalid or expired security token. Please try again.';
             } else {
-                $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+                $ip = \bbiz_client_ip();
                 $rate = AntiSpamGate::checkAuthAttemptAllowed($pdo, $ip, 'preprod_gate_login', '', 8, 25, 8, 25);
                 if (!$rate['allowed']) {
                     $gateError = 'Too many attempts. Please wait 15 minutes.';

@@ -21,7 +21,7 @@ if ($method === 'GET') {
     }
     try {
         $pdo = Database::getConnection();
-        $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+        $clientIp = bbiz_client_ip();
         $tokBudget = AntiSpamGate::checkAuthAttemptAllowed($pdo, $clientIp, 'booking_tokens_get', '', 60, 400, 60, 400);
         if (!$tokBudget['allowed']) {
             http_response_code(429);
@@ -68,7 +68,7 @@ if (!AntiSpamGate::verifyCsrfToken($csrf)) {
 
 try {
     $pdo = Database::getConnection();
-    $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $clientIp = bbiz_client_ip();
 
     $businessId = (int)($post['business_id'] ?? 0);
     $requesterName = trim((string)($post['requester_name'] ?? ''));

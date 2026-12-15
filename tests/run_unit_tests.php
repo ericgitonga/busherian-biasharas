@@ -6801,6 +6801,113 @@ assertTrue(
     '77: Admin console exposes separate Registered Users (left) and Registered Businesses (right) pages with top switcher buttons'
 );
 
+// 78: Trusted Cloudflare proxy CIDR matching and spoof-proof bbiz_client_ip() resolution (#533)
+$origRemoteAddr78 = $_SERVER['REMOTE_ADDR'] ?? null;
+$origCfIp78 = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? null;
+try {
+    // Direct CIDR boundary checks (IPv4, IPv6, IPv4-mapped IPv6, invalid inputs)
+    assertTrue(
+        bbiz_ip_in_cidr('104.16.0.1', '104.16.0.0/13') &&
+        bbiz_ip_in_cidr('104.23.255.254', '104.16.0.0/13') &&
+        !bbiz_ip_in_cidr('104.28.0.1', '104.16.0.0/13') &&
+        bbiz_ip_in_cidr('::ffff:172.68.10.25', '172.64.0.0/13') &&
+        bbiz_ip_in_cidr('2606:4700:10::6814:155', '2606:4700::/32') &&
+        !bbiz_ip_in_cidr('2606:4701::1', '2606:4700::/32') &&
+        !bbiz_ip_in_cidr('104.16.0.1', '2606:4700::/32') &&
+        !bbiz_ip_in_cidr('not-an-ip', '104.16.0.0/13') &&
+        !bbiz_ip_in_cidr('104.16.0.1', '104.16.0.0/99'),
+        '78a: bbiz_ip_in_cidr handles IPv4, IPv6, IPv4-mapped IPv6, and rejects boundary/malformed inputs'
+    );
+
+    // Anti-spoofing: untrusted REMOTE_ADDR must ignore forged CF-Connecting-IP
+    $_SERVER['REMOTE_ADDR'] = '198.51.100.77';
+    $_SERVER['HTTP_CF_CONNECTING_IP'] = '41.90.12.34';
+    assertTrue(
+        !bbiz_is_trusted_cloudflare_proxy('198.51.100.77') &&
+        bbiz_client_ip() === '198.51.100.77',
+        '78b: bbiz_client_ip ignores spoofed CF-Connecting-IP when REMOTE_ADDR is not a Cloudflare proxy'
+    );
+
+    // Trusted Cloudflare IPv4 proxy resolves real visitor IPv4
+    $_SERVER['REMOTE_ADDR'] = '172.68.10.25';
+    $_SERVER['HTTP_CF_CONNECTING_IP'] = '41.90.12.34';
+    assertTrue(
+        bbiz_is_trusted_cloudflare_proxy('172.68.10.25') &&
+        bbiz_client_ip() === '41.90.12.34',
+        '78c: bbiz_client_ip resolves real visitor IP from CF-Connecting-IP when REMOTE_ADDR is Cloudflare IPv4'
+    );
+
+    // Trusted Cloudflare IPv6 proxy resolves real visitor IPv6
+    $_SERVER['REMOTE_ADDR'] = '2606:4700:10::6814:155';
+    $_SERVER['HTTP_CF_CONNECTING_IP'] = '2c0f:fe38:2100:0000:0000:0000:0000:0042';
+    assertTrue(
+        bbiz_is_trusted_cloudflare_proxy('2606:4700:10::6814:155') &&
+        bbiz_client_ip() === '2c0f:fe38:2100::42',
+        '78d: bbiz_client_ip resolves normalized IPv6 visitor IP when REMOTE_ADDR is Cloudflare IPv6'
+    );
+
+    // Dual-stack IPv4-mapped IPv6 Cloudflare proxy resolves visitor IP
+    $_SERVER['REMOTE_ADDR'] = '::ffff:104.16.5.9';
+    $_SERVER['HTTP_CF_CONNECTING_IP'] = '102.215.32.11';
+    assertTrue(
+        bbiz_client_ip() === '102.215.32.11',
+        '78e: bbiz_client_ip unwraps IPv4-mapped IPv6 Cloudflare peer and resolves CF-Connecting-IP'
+    );
+
+    // Malformed CF-Connecting-IP from Cloudflare peer falls back safely to normalized peer IP
+    $_SERVER['REMOTE_ADDR'] = '172.68.10.25';
+    $_SERVER['HTTP_CF_CONNECTING_IP'] = '41.90.12.34, 10.0.0.1';
+    assertTrue(
+        bbiz_client_ip() === '172.68.10.25',
+        '78f: bbiz_client_ip rejects malformed/multi-value CF-Connecting-IP and falls back safely'
+    );
+
+    // Empty/unset REMOTE_ADDR falls back to 127.0.0.1 even if CF-Connecting-IP is present
+    unset($_SERVER['REMOTE_ADDR']);
+    $_SERVER['HTTP_CF_CONNECTING_IP'] = '41.90.12.34';
+    assertTrue(
+        bbiz_client_ip() === '127.0.0.1',
+        '78g: bbiz_client_ip defaults to 127.0.0.1 when REMOTE_ADDR is unset'
+    );
+
+    // Codebase regression guard: key rate-limited entrypoints route through bbiz_client_ip()
+    $guardedIpFiles = [
+        '/public/submit.php',
+        '/public/takedown.php',
+        '/public/owner/login.php',
+        '/public/owner/claim.php',
+        '/public/admin/login.php',
+        '/public/api/concierge.php',
+        '/public/api/book-appointment.php',
+        '/public/api/businesses.php',
+        '/src/Services/AdminAuth.php',
+        '/src/Services/PreprodSandbox.php',
+    ];
+    $allRouted = true;
+    foreach ($guardedIpFiles as $relPath) {
+        $srcText = (string)file_get_contents(dirname(__DIR__) . $relPath);
+        if (!str_contains($srcText, 'bbiz_client_ip()') || str_contains($srcText, "\$_SERVER['REMOTE_ADDR']")) {
+            $allRouted = false;
+            break;
+        }
+    }
+    assertTrue(
+        $allRouted,
+        '78h: Rate-limited auth, form, and API entrypoints resolve client IP exclusively via bbiz_client_ip()'
+    );
+} finally {
+    if ($origRemoteAddr78 === null) {
+        unset($_SERVER['REMOTE_ADDR']);
+    } else {
+        $_SERVER['REMOTE_ADDR'] = $origRemoteAddr78;
+    }
+    if ($origCfIp78 === null) {
+        unset($_SERVER['HTTP_CF_CONNECTING_IP']);
+    } else {
+        $_SERVER['HTTP_CF_CONNECTING_IP'] = $origCfIp78;
+    }
+}
+
 if ($initialDriver === 'sqlite') {
     @unlink($unitTempSqlite);
 }

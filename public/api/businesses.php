@@ -18,7 +18,7 @@ bbiz_send_security_headers(true);
 
 try {
     $pdo = Database::getConnection();
-    $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $clientIp = bbiz_client_ip();
     $isTesting = (getenv('APP_ENV') === 'testing');
     $ipLimit15m = $isTesting ? 2000 : 120;
     $ipLimit24h = $isTesting ? 10000 : 1200;

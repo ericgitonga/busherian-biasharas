@@ -41,7 +41,7 @@ if (!$biz) {
 $errorMsg = '';
 $successMsg = '';
 $devPreviewOtpCode = null;
-$clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+$clientIp = bbiz_client_ip();
 
 $currentOwner = OwnerAuth::getCurrentOwner($pdo);
 $isEligibleAuthenticatedOwner = false;

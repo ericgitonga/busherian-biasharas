@@ -15,7 +15,7 @@ header('Pragma: no-cache');
 OwnerAuth::startSecureSession();
 
 $pdo = Database::getConnection();
-$clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+$clientIp = bbiz_client_ip();
 $targetBizId = (int)($_REQUEST['biz'] ?? ($_SESSION['bbiz_target_edit_biz_id'] ?? 0));
 if ($targetBizId > 0) {
     $_SESSION['bbiz_target_edit_biz_id'] = $targetBizId;

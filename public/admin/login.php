@@ -30,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'logou
     if (!AntiSpamGate::verifyCsrfToken($csrf)) {
         $loginError = 'Invalid or expired security token (CSRF).';
     } else {
-        $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+        $ip = bbiz_client_ip();
         $rememberMe = !empty($_POST['remember_me']);
         $res = AdminAuth::login($pdo, trim((string)$_POST['admin_token']), $ip, $rememberMe);
         if ($res['ok']) {

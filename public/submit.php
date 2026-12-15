@@ -42,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!AntiSpamGate::verifyCsrfToken($csrfToken)) {
             $errors[] = 'Invalid or expired security token (CSRF). Please reload the form and try again.';
         } else {
-        $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+        $clientIp = bbiz_client_ip();
         $spamCheck = AntiSpamGate::verifySubmission($pdo, $_POST, $clientIp, 'business_submit');
 
         if (!$spamCheck['passed']) {
