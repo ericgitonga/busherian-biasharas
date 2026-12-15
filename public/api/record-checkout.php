@@ -34,7 +34,7 @@ if ($businessId <= 0 || EngagementRanker::resolveSignal($signalType) === null) {
 
 try {
     $pdo = Database::getConnection();
-    $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $clientIp = bbiz_client_ip();
     $userAgent = substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
 
     $viewer = EngagementRanker::resolveViewerWithoutStartingAnonymousSession($pdo);

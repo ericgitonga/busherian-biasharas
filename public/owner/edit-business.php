@@ -42,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errorMsg = 'Deletion cancelled: You must type the exact business name to confirm permanent deletion.';
         } else {
             try {
-                VettingPurger::deleteBusiness($pdo, $businessId, 'owner_portal', 'owner:' . (int)$owner['id'], (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'));
+                VettingPurger::deleteBusiness($pdo, $businessId, 'owner_portal', 'owner:' . (int)$owner['id'], bbiz_client_ip());
                 header('Location: /owner/index.php?deleted=1');
             } catch (\RuntimeException $delMediaEx) {
                 header('Location: /owner/index.php?deleted=1&media_cleanup_queued=1');

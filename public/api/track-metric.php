@@ -79,7 +79,7 @@ $metaLabel  = $rawMeta !== '' ? mb_substr($rawMeta, 0, 80) : null;
 
 try {
     $pdo = Database::getConnection();
-    $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $clientIp = bbiz_client_ip();
     $rate = AntiSpamGate::checkAndRecordRateLimit($pdo, $clientIp, 'track_metric', 90, 600, 3000);
     if (!$rate['allowed']) {
         echo json_encode(['status' => 'ok', 'rate_limited' => true]);

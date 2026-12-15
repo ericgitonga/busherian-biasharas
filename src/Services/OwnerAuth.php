@@ -1186,7 +1186,7 @@ final class OwnerAuth
         $expSql = gmdate('Y-m-d H:i:s', $expTs);
 
         $secret = Database::env('APP_HMAC_SECRET', 'dev_fallback_secret_key_32_bytes_min_len');
-        $remoteIp = trim((string)($_SERVER['REMOTE_ADDR'] ?? ''));
+        $remoteIp = trim((string)($_SERVER['REMOTE_ADDR'] ?? '')) !== '' ? \bbiz_client_ip() : '';
         $ipHmac = $remoteIp !== '' ? hash_hmac('sha256', 'owner_sess_ip|' . $remoteIp, $secret) : null;
         $uaSummary = mb_substr(trim((string)($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 250) ?: null;
 

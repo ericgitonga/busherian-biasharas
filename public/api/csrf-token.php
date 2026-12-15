@@ -19,7 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 
 try {
     $pdo = Database::getConnection();
-    $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $clientIp = bbiz_client_ip();
     $tokRate = AntiSpamGate::checkAuthAttemptAllowed($pdo, $clientIp, 'csrf_token_refresh', '', 60, 400, 60, 400);
     if (!$tokRate['allowed']) {
         http_response_code(429);

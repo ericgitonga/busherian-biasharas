@@ -23,7 +23,7 @@ $mergeId    = (int)($_REQUEST['merge'] ?? 0);
 $jti        = trim((string)($_REQUEST['jti'] ?? ''));
 $sig        = trim((string)($_REQUEST['sig'] ?? ''));
 $wantsJson  = (!empty($_REQUEST['format']) && $_REQUEST['format'] === 'json');
-$clientIp   = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+$clientIp   = bbiz_client_ip();
 
 $sendJsonOrHtmlError = static function (int $statusCode, string $code, string $message) use ($wantsJson): never {
     http_response_code($statusCode);

@@ -36,7 +36,7 @@ if ($businessId <= 0 || !in_array($eventType, $allowedEvents, true)) {
 
 try {
     $pdo = Database::getConnection();
-    $clientIp = (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $clientIp = bbiz_client_ip();
     $userAgent = substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
     $interactionToken = trim((string)($data['interaction_token'] ?? $data['js_interaction_token'] ?? ''));
 
