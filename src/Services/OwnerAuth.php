@@ -1042,6 +1042,31 @@ final class OwnerAuth
     }
 
     /**
+     * Non-consuming check for whether a Magic Link token is currently valid (#548).
+     * Used on GET /owner/verify-link.php so email security scanners cannot burn single-use tokens.
+     */
+    public static function peekValidMagicLink(PDO $pdo, string $rawToken): ?array
+    {
+        $clean = trim($rawToken);
+        if ($clean === '' || strlen($clean) < 32) {
+            return null;
+        }
+        $tokenHash = hash('sha256', $clean);
+        $now = time();
+        $stmt = $pdo->prepare("
+            SELECT id, email, claim_business_id, expires_at
+            FROM owner_auth_tokens
+            WHERE token_hash = :th
+              AND used_at IS NULL
+              AND expires_at >= :now
+            LIMIT 1
+        ");
+        $stmt->execute([':th' => $tokenHash, ':now' => $now]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return is_array($row) ? $row : null;
+    }
+
+    /**
      * Verify and consume a single-use Magic Link token, returning the authenticated owner record.
      */
     public static function verifyAndConsumeMagicLink(PDO $pdo, string $rawToken): ?array

@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.48.8] - 2026-12-16
+
+### Security, Kenya DPA 2019 & AI Faithfulness (Multi-Lens Scrutiny #544)
+- **Strict POST & Header-Only Cron Authentication (`public/api/cron.php`) (#545, HIGH-01)**:
+  - Restricted `/api/cron.php` exclusively to `POST` (`405` on `GET`), removed query-string `?token=` / `?key=` credential extraction (accepting only `Authorization: Bearer` or `X-Cron-Key` headers), and added an explicit `REQUIRE_DEDICATED_CRON_SECRET=yes` fail-closed (`503`) gate plus `cron_secret_dedicated` telemetry flag.
+- **Early Payload Size Bound & Pre-Write Rate Limiting on Checkout Signals (`public/api/record-checkout.php`) (#546, MED-01)**:
+  - Enforced a 2 KB maximum request body cap (`413 payload_too_large`) prior to JSON parsing and wired cookie-free pre-write `AntiSpamGate::checkAndRecordRateLimit()` (`429 rate_limited`) before calling `EngagementRanker::recordCheckout()`.
+- **Unified Retention Sweep Lock (`src/Services/VettingPurger.php`, `public/api/cron.php`, `bin/purge-dpa-retention.php`) (#547, MED-02)**:
+  - Standardized HTTP cron and CLI DPA retention sweeps on a single canonical `VettingPurger::RETENTION_LOCK_NAME` (`dpa_retention_sweep`) `flock` lock to eliminate concurrent double-purge races.
+- **Scanner-Safe Two-Step Magic Link Verification (`src/Services/OwnerAuth.php`, `public/owner/verify-link.php`) (#548, LOW-01)**:
+  - Added non-consuming `OwnerAuth::peekValidMagicLink()` so `GET /owner/verify-link.php?token=...` renders a CSRF-protected confirmation button (`data-testid="verify-link-confirm-btn"`) instead of burning single-use login/claim tokens on email-scanner prefetch requests, consuming tokens strictly on verified `POST`.
+- **Durable Outbox Queuing for Quota-Delayed Booking Inquiries (`src/Services/Mailer.php`, `public/api/book-appointment.php`) (#549, DPA-2019 MED-01)**:
+  - Added deferred outbox mode (`$deferDispatch = true`) to `Mailer::sendBookingInquiry()` / `enqueueAndSend()` so booking inquiries arriving during temporary SMTP quota spikes persist durably in `email_outbox` (`status = 'queued'`, wrapped with `data-visitor-pii='1'` for 90-day DPA scrubbing) for scheduled cron delivery instead of being silently dropped.
+- **Controller Correspondence Notice & Kiswahili Copy Consistency (`public/privacy.php`, `public/assets/js/directory.js`) (#550, DPA-2019 LOW-01)**:
+  - Added explicit Data Controller & Data Protection Contact correspondence details (`Kenya DPA s. 29(a)`) to `/privacy.php` and updated user-facing copy in `directory.js` from `"Swahili terms"` to `"Kiswahili terms"`.
+- **Biashara Advisor Attribute Faithfulness Judge, Provenance Tags & 10-Payload RAG Safety Suite (`src/Services/ConciergeService.php`, `tests/run_unit_tests.php`) (#551, Research L4)**:
+  - Added deterministic `ConciergeService::verifyAttributeFaithfulness()` and `buildVerifiedFacts()` to hydrate grounded recommendations with DB-verified attribute provenance tags (`verified_facts`) and automatically repair contradicted LPO or open-now claims back to authoritative DB rationales.
+  - Added Outside Judge regression assertions `#80a–#80g` (454 PHP unit assertions total), including a 10-payload indirect prompt-injection & policy-override RAG safety suite, and aligned `public/sw.js` `CACHE_VERSION` (`bbiz-pwa-v0.48.8`).
+
 ## [0.48.7] - 2026-12-16
 
 ### Security, Privacy & Kenya DPA 2019 (Codex Pairing Adversarial Audit #535)

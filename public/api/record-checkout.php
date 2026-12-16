@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__, 2) . '/src/bootstrap.php';
 
 use BusherianBiasharas\Config\Database;
+use BusherianBiasharas\Services\AntiSpamGate;
 use BusherianBiasharas\Services\EngagementRanker;
 
 // Anonymous JSON endpoint: emits zero Set-Cookie headers and stores zero visitor profiles (Kenya DPA 2019).
@@ -15,7 +16,21 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     exit;
 }
 
+// Early Request Size Bound (#546): reject oversized bodies (> 2 KB) before JSON decoding
+$contentLength = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+if ($contentLength > 2048) {
+    http_response_code(413);
+    echo json_encode(['status' => 'error', 'code' => 'payload_too_large', 'message' => 'Request payload exceeds 2KB limit.']);
+    exit;
+}
+
 $raw = file_get_contents('php://input') ?: '';
+if (strlen($raw) > 2048) {
+    http_response_code(413);
+    echo json_encode(['status' => 'error', 'code' => 'payload_too_large', 'message' => 'Request payload exceeds 2KB limit.']);
+    exit;
+}
+
 $decoded = json_decode($raw, true);
 $payload = is_array($decoded) ? $decoded : $_POST;
 
@@ -35,6 +50,28 @@ if ($businessId <= 0 || EngagementRanker::resolveSignal($signalType) === null) {
 try {
     $pdo = Database::getConnection();
     $clientIp = bbiz_client_ip();
+
+    // Per-IP & global pre-write rate limiter (#546)
+    $isTesting = (strtolower(Database::env('APP_ENV', 'production')) === 'testing');
+    $rate = AntiSpamGate::checkAndRecordRateLimit(
+        $pdo,
+        $clientIp,
+        'record_checkout',
+        $isTesting ? 500 : 60,
+        $isTesting ? 2000 : 300,
+        $isTesting ? 5000 : 1000
+    );
+    if (!$rate['allowed']) {
+        http_response_code(429);
+        header('Retry-After: ' . (int)($rate['retry_after'] ?? 60));
+        echo json_encode([
+            'status' => 'error',
+            'code' => 'rate_limited',
+            'message' => 'Too many engagement requests. Please wait before retrying.',
+        ]);
+        exit;
+    }
+
     $userAgent = substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
 
     $viewer = EngagementRanker::resolveViewerWithoutStartingAnonymousSession($pdo);

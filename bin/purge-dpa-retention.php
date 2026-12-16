@@ -8,7 +8,7 @@ use BusherianBiasharas\Config\Database;
 use BusherianBiasharas\Services\VettingPurger;
 
 try {
-    $workerLock = bbiz_acquire_cli_worker_lock('purge_dpa_retention');
+    $workerLock = bbiz_acquire_cli_worker_lock(VettingPurger::RETENTION_LOCK_NAME);
     if ($workerLock === null) {
         echo json_encode([
             'status' => 'skipped_locked',

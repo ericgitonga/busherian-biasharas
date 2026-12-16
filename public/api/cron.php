@@ -10,30 +10,39 @@ use BusherianBiasharas\Services\VettingPurger;
 bbiz_send_security_headers(true);
 
 $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
-if ($method !== 'GET' && $method !== 'POST') {
+if ($method !== 'POST') {
     http_response_code(405);
-    header('Allow: GET, POST');
+    header('Allow: POST');
     echo json_encode([
         'status' => 'error',
-        'message' => 'Method Not Allowed. Use GET or POST.',
+        'message' => 'Method Not Allowed. Scheduled cron invocations must use POST with an authentication header.',
     ], JSON_UNESCAPED_SLASHES);
     exit;
 }
 
-// 1. Extract bearer token or query/header token
+// 1. Extract bearer or X-Cron-Key header strictly (query-string tokens rejected to prevent access-log leaks, #545)
 $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
 $providedToken = '';
 if (preg_match('/Bearer\s+(\S+)/i', $authHeader, $matches)) {
     $providedToken = $matches[1];
 } elseif (isset($_SERVER['HTTP_X_CRON_KEY'])) {
     $providedToken = trim((string)$_SERVER['HTTP_X_CRON_KEY']);
-} elseif (isset($_GET['token'])) {
-    $providedToken = trim((string)$_GET['token']);
-} elseif (isset($_GET['key'])) {
-    $providedToken = trim((string)$_GET['key']);
 }
 
-$expectedSecret = trim((string)Database::env('CRON_SECRET', Database::env('APP_HMAC_SECRET', '')));
+$dedicatedCronSecret = trim((string)Database::env('CRON_SECRET', ''));
+$requireDedicated = in_array(strtolower(trim((string)Database::env('REQUIRE_DEDICATED_CRON_SECRET', 'no'))), ['1', 'true', 'yes', 'on'], true);
+if ($dedicatedCronSecret !== '') {
+    $expectedSecret = $dedicatedCronSecret;
+} elseif ($requireDedicated) {
+    http_response_code(503);
+    echo json_encode([
+        'status' => 'error',
+        'message' => 'Cron endpoint unavailable: dedicated CRON_SECRET is required.',
+    ], JSON_UNESCAPED_SLASHES);
+    exit;
+} else {
+    $expectedSecret = trim((string)Database::env('APP_HMAC_SECRET', ''));
+}
 
 if ($providedToken === '' || $expectedSecret === '' || !hash_equals($expectedSecret, $providedToken)) {
     http_response_code(401);
@@ -44,8 +53,8 @@ if ($providedToken === '' || $expectedSecret === '' || !hash_equals($expectedSec
     exit;
 }
 
-// 2. Non-blocking concurrency lock
-$workerLock = bbiz_acquire_cli_worker_lock('scheduled_cron_worker');
+// 2. Non-blocking concurrency lock shared with bin/purge-dpa-retention.php (#547)
+$workerLock = bbiz_acquire_cli_worker_lock(VettingPurger::RETENTION_LOCK_NAME);
 if ($workerLock === null) {
     http_response_code(200);
     echo json_encode([
@@ -78,6 +87,7 @@ try {
     http_response_code(200);
     echo json_encode([
         'status' => $isDegraded ? 'warning_degraded' : 'ok',
+        'cron_secret_dedicated' => ($dedicatedCronSecret !== ''),
         'timestamp_utc' => gmdate('Y-m-d H:i:s'),
         'heartbeat_utc' => $heartbeatUtc,
         'retention_purge' => $retentionSummary,
