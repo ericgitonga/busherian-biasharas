@@ -40,7 +40,7 @@ if (!headers_sent()) {
         <strong>Busherian Biasharas</strong> operates a community business directory for adult alumni (18+) of
         <strong>Alliance High School (AHS)</strong> and <strong>Alliance Girls High School (AGHS)</strong>, guided by the principles and data-subject rights set out in the
         <strong>Kenya Data Protection Act, 2019</strong>.
-        For privacy inquiries, access requests, or removal requests, contact our directory administrators at
+        <strong>Data Controller &amp; Data Protection Contact (Kenya DPA s. 29(a)):</strong> Busherian Biasharas Directory Administrators, Nairobi, Kenya — for privacy inquiries, access requests, data protection concerns, or removal requests, contact our designated Data Protection Contact at
         <a href="mailto:admin@busherianbiasharas.com" style="color:#7B1113;font-weight:600;">admin@busherianbiasharas.com</a>.
       </p>
       <ul>

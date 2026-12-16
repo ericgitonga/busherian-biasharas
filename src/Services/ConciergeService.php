@@ -296,6 +296,82 @@ final class ConciergeService
     }
 
     /**
+     * Build deterministic DB-grounded factual provenance tags for an Advisor card
+     * (INDRA evidentiary provenance pattern, arXiv:2609.11261v1, #551).
+     *
+     * @param array<string, mixed> $listing
+     * @return array<int, string>
+     */
+    public static function buildVerifiedFacts(array $listing): array
+    {
+        $facts = [];
+        $spec = trim((string)($listing['specialty_name'] ?? $listing['category_name'] ?? ''));
+        if ($spec !== '') {
+            $facts[] = 'Verified Specialty: ' . $spec;
+        }
+        $country = trim((string)($listing['country'] ?? ''));
+        if ($country !== '') {
+            $facts[] = 'Country: ' . $country;
+        }
+        if (!empty($listing['accepts_lpo']) || !empty($listing['b2b_ready'])) {
+            $facts[] = 'Accepts LPO / B2B Ready';
+        }
+        $openState = strtoupper(trim((string)($listing['open_status'] ?? '')));
+        if ($openState === 'OPEN_NOW' || $openState === 'OPEN') {
+            $facts[] = 'Open Now';
+        }
+        if (isset($listing['distance_km']) && $listing['distance_km'] !== null && is_numeric($listing['distance_km'])) {
+            $facts[] = 'Approx. ' . round((float)$listing['distance_km'], 1) . ' km away';
+        }
+        return $facts;
+    }
+
+    /**
+     * Deterministic post-LLM attribute faithfulness verifier (arXiv:2609.11878v1, #551).
+     * Detects when AI-generated rationale contradicts authoritative DB attributes
+     * (e.g. claiming LPO acceptance for a non-LPO business or claiming Open Now for a CLOSED business)
+     * and repairs the rationale by falling back to the verified deterministic match_rationale.
+     *
+     * @param string $tailoredReason
+     * @param array<string, mixed> $listing
+     * @return array{faithful:bool, reason:string, contradictions:array<int, string>}
+     */
+    public static function verifyAttributeFaithfulness(string $tailoredReason, array $listing): array
+    {
+        $clean = self::sanitizeGroundedProse($tailoredReason);
+        $contradictions = [];
+
+        $acceptsLpo = !empty($listing['accepts_lpo']) || !empty($listing['b2b_ready']);
+        if (!$acceptsLpo && preg_match('/\b(?:accepts?\s+lpos?|lpo[-\s]?ready|takes?\s+lpos?)\b/i', $clean)) {
+            $contradictions[] = 'unverified_lpo_claim';
+        }
+
+        $openState = strtoupper(trim((string)($listing['open_status'] ?? '')));
+        if ($openState === 'CLOSED' && preg_match('/\b(?:open\s+now|currently\s+open|open\s+24\/7|24\s*hours)\b/i', $clean)) {
+            $contradictions[] = 'unverified_open_now_claim';
+        }
+
+        if (!empty($contradictions)) {
+            $fallback = trim((string)($listing['match_rationale'] ?? ''));
+            if ($fallback === '') {
+                $spec = trim((string)($listing['category_name'] ?? $listing['specialty_name'] ?? 'verified alumni services'));
+                $fallback = "Verified Busherian provider in {$spec}.";
+            }
+            return [
+                'faithful' => false,
+                'reason' => self::sanitizeGroundedProse($fallback),
+                'contradictions' => $contradictions,
+            ];
+        }
+
+        return [
+            'faithful' => true,
+            'reason' => $clean,
+            'contradictions' => [],
+        ];
+    }
+
+    /**
      * Authoritative hydration of business cards from database records.
      * Enforces that only status = 'approved' records are returned, filtering out
      * any business that was quarantined, deleted, or unapproved since cache write.
@@ -440,6 +516,14 @@ final class ConciergeService
                 // Match metadata
                 'match_tier' => $meta['match_tier'] ?? 'direct',
                 'tailored_reason' => $meta['tailored_reason'] ?? $meta['rationale'] ?? '',
+                'verified_facts' => self::buildVerifiedFacts([
+                    'specialty_name' => (string)($row['specialty_name'] ?? ''),
+                    'country' => (string)($row['country'] ?? 'Kenya'),
+                    'accepts_lpo' => !empty($row['accepts_lpo']),
+                    'b2b_ready' => !empty($row['b2b_ready']),
+                    'open_status' => $hoursEval['state'] ?? 'CLOSED',
+                    'distance_km' => $distKm,
+                ]),
                 'underlying_need_label' => $meta['underlying_need_label'] ?? null,
                 'is_popular' => ((float)($row['engagement_score'] ?? 0) >= 10.0),
                 'is_new' => EngagementRanker::isWithinNewWindow($row['verified_at'] ?? null, $row['created_at'] ?? null, time()),
@@ -485,8 +569,10 @@ final class ConciergeService
             if ($bid !== '' && isset($candidateLookup[$bid])) {
                 $item = $candidateLookup[$bid];
                 $item['match_tier'] = 'direct';
-                $reason = trim((string)($rec['tailored_reason'] ?? $item['match_rationale'] ?? ''));
-                $item['tailored_reason'] = self::sanitizeGroundedProse($reason);
+                $rawReason = trim((string)($rec['tailored_reason'] ?? $item['match_rationale'] ?? ''));
+                $faith = self::verifyAttributeFaithfulness($rawReason, $item);
+                $item['tailored_reason'] = $faith['reason'];
+                $item['verified_facts'] = self::buildVerifiedFacts($item);
                 $verifiedDirect[] = $item;
             }
         }
@@ -498,8 +584,10 @@ final class ConciergeService
                 $item = $candidateLookup[$bid];
                 $item['match_tier'] = 'ecosystem';
                 $item['underlying_need_label'] = trim((string)($rec['underlying_need_label'] ?? $item['underlying_need_label'] ?? 'Companion Partner'));
-                $reason = trim((string)($rec['tailored_reason'] ?? $item['match_rationale'] ?? ''));
-                $item['tailored_reason'] = self::sanitizeGroundedProse($reason);
+                $rawReason = trim((string)($rec['tailored_reason'] ?? $item['match_rationale'] ?? ''));
+                $faith = self::verifyAttributeFaithfulness($rawReason, $item);
+                $item['tailored_reason'] = $faith['reason'];
+                $item['verified_facts'] = self::buildVerifiedFacts($item);
                 $verifiedEcosystem[] = $item;
             }
         }

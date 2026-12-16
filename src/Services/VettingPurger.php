@@ -10,6 +10,7 @@ use RuntimeException;
 final class VettingPurger
 {
     public const PRIVACY_NOTICE_VERSION = '2026-11-v4';
+    public const RETENTION_LOCK_NAME = 'dpa_retention_sweep';
 
     /** @var array<int, array{business_id:int, photos_json:?string}> */
     private static array $deferredPostCommitMediaDeletions = [];
