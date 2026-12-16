@@ -1083,8 +1083,8 @@ $pageCanonicalPath = $requestedBiz
   </div>
 
   <?php if ($isAdvisorEnabled): ?>
-  <!-- Biashara Advisor Kenya DPA Consent Modal (#344) -->
-  <div id="concierge-consent-modal" data-testid="concierge-consent-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="concierge-consent-modal-title" hidden>
+  <!-- Biashara Advisor Kenya DPA Consent Modal (#344, #536) -->
+  <div id="concierge-consent-modal" data-testid="concierge-consent-modal" data-notice-version="<?= htmlspecialchars(\BusherianBiasharas\Services\VettingPurger::PRIVACY_NOTICE_VERSION, ENT_QUOTES, 'UTF-8') ?>" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="concierge-consent-modal-title" hidden>
     <div class="modal-dialog" style="max-width:560px;">
       <div class="modal-header">
         <div>
@@ -1098,19 +1098,24 @@ $pageCanonicalPath = $requestedBiz
           <strong>Biashara Advisor</strong> uses natural-language synthesis to match your projects with verified alumni businesses and adjacent partners (legal counsel, commercial contractors, tax accountants, marketing, logistics).
         </p>
         <div style="background:#F0FDF4;border:1px solid #86EFAC;border-radius:8px;padding:0.85rem;margin-bottom:1rem;font-size:0.82rem;color:#166534;line-height:1.45;">
-          <strong>🔒 Your Privacy is Protected (Kenya DPA ss. 25, 32, 48–49):</strong>
+          <strong>🔒 Your Privacy is Protected (Kenya DPA ss. 25, 32, 33, 48 &amp; General Regulations Reg. 40–46):</strong>
           <ul style="margin:0.4rem 0 0 1.1rem;padding:0;">
-            <li>An automated privacy filter strips all phone numbers, email addresses, national IDs, and URLs before processing.</li>
-            <li>Zero personal profiles are retained or shared with external AI services.</li>
-            <li>All recommended contacts are hydrated strictly from verified alumni directory records.</li>
+            <li>An automated privacy filter strips pattern-matched phone numbers, email addresses, national IDs, and URLs before processing (please still avoid entering sensitive personal details).</li>
+            <li>Only your scrubbed inquiry and minimized opaque listing references (business ID, specialty, country, availability, and a short scrubbed summary — omitting dedicated business name, founder, street-address, and contact fields) are sent for AI ranking.</li>
+            <li>Authoritative business names, addresses, and verified contacts are hydrated locally from our approved alumni directory. You can withdraw consent at any time.</li>
           </ul>
         </div>
-        <div class="concierge-adult-check" style="margin:0.85rem 0 1rem 0;padding:0.65rem 0.75rem;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:6px;">
+        <div class="concierge-adult-check" style="margin:0.85rem 0 0.65rem 0;padding:0.65rem 0.75rem;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:6px;display:flex;flex-direction:column;gap:0.6rem;">
           <label style="display:flex;align-items:flex-start;gap:0.5rem;cursor:pointer;font-size:0.82rem;color:#1E293B;">
-            <input type="checkbox" id="concierge-adult-attestation" data-testid="concierge-adult-attestation" style="margin-top:0.15rem;" checked>
-            <span><strong>Adult Attestation (Kenya DPA 2019 s. 33):</strong> I confirm that I am 18 years of age or older, and agree to the privacy terms and temporary query processing described above.</span>
+            <input type="checkbox" id="concierge-adult-attestation" data-testid="concierge-adult-attestation" style="margin-top:0.15rem;">
+            <span><strong>Adult Attestation (Kenya DPA 2019 s. 33):</strong> I confirm that I am 18 years of age or older.</span>
+          </label>
+          <label style="display:flex;align-items:flex-start;gap:0.5rem;cursor:pointer;font-size:0.82rem;color:#1E293B;">
+            <input type="checkbox" id="concierge-processing-consent" data-testid="concierge-processing-consent" style="margin-top:0.15rem;">
+            <span><strong>AI Query Processing Consent (Kenya DPA s. 32 &amp; General Regulations Reg. 40(d), 46; Notice <span id="concierge-notice-version-label"><?= htmlspecialchars(\BusherianBiasharas\Services\VettingPurger::PRIVACY_NOTICE_VERSION, ENT_QUOTES, 'UTF-8') ?></span>):</strong> I explicitly consent to temporary cross-border processing of my scrubbed inquiry by Google Gemini outside Kenya as described above and in our <a href="/privacy.php" target="_blank" rel="noopener noreferrer" style="color:#114B3E;font-weight:600;">Privacy Notice</a>, understanding the possible risks of overseas transfer (destination countries may not hold an ODPC adequacy decision or offer equivalent Kenyan statutory remedies).</span>
           </label>
         </div>
+        <div id="concierge-consent-error" data-testid="concierge-consent-error" role="alert" style="display:none;margin:0 0 0.75rem 0;padding:0.5rem 0.7rem;border-radius:6px;background:#FEF2F2;border:1px solid #FCA5A5;color:#991B1B;font-size:0.8rem;"></div>
         <div style="display:flex;justify-content:flex-end;gap:0.6rem;align-items:center;">
           <button type="button" id="btn-concierge-consent-cancel" data-testid="concierge-consent-cancel" class="btn btn-outline" style="font-size:0.85rem;">Cancel</button>
           <button type="button" id="btn-concierge-consent-accept" data-testid="concierge-consent-accept" class="btn btn-green" style="font-size:0.85rem;">Agree &amp; Open Advisor</button>
