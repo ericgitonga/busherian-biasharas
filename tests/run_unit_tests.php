@@ -5785,6 +5785,7 @@ $runConciergeSubrequest = static function (array $payload, array $serverEnv = []
     $runner = sprintf(
         '$_SERVER["REQUEST_METHOD"]="POST"; $_SERVER["REMOTE_ADDR"]=%s; '
         . (isset($serverEnv['HTTP_X_BBIZ_CONSENT']) ? '$_SERVER["HTTP_X_BBIZ_CONSENT"]=' . var_export($serverEnv['HTTP_X_BBIZ_CONSENT'], true) . '; ' : '')
+        . (isset($serverEnv['HTTP_CF_CONNECTING_IP']) ? '$_SERVER["HTTP_CF_CONNECTING_IP"]=' . var_export($serverEnv['HTTP_CF_CONNECTING_IP'], true) . '; ' : '')
         . '$_POST=%s; require %s;',
         var_export($serverEnv['REMOTE_ADDR'] ?? '127.0.0.1', true),
         var_export($payload, true),
@@ -5795,6 +5796,13 @@ $runConciergeSubrequest = static function (array $payload, array $serverEnv = []
     return is_array($dec) ? $dec : ['status' => 'decode_err', 'raw' => $raw];
 };
 
+$validStructuredConsent59d = [
+    'granted' => true,
+    'adult_attested' => true,
+    'notice_version' => VettingPurger::PRIVACY_NOTICE_VERSION,
+    'consented_at' => '2026-12-16T09:00:00Z',
+];
+
 // 1. Missing Consent -> 400 consent_required
 $resNoConsent = $runConciergeSubrequest(['query' => 'Need a lawyer']);
 assertTrue(
@@ -5803,7 +5811,7 @@ assertTrue(
 );
 
 // 2. Empty Query -> 422 empty_query
-$resEmptyQuery = $runConciergeSubrequest(['query' => '   ', 'consent' => 1]);
+$resEmptyQuery = $runConciergeSubrequest(['query' => '   ', 'consent' => $validStructuredConsent59d]);
 assertTrue(
     ($resEmptyQuery['status'] ?? '') === 'error' && ($resEmptyQuery['code'] ?? '') === 'empty_query',
     '59d (#341): /api/concierge.php rejects whitespace-only query'
@@ -5812,7 +5820,7 @@ assertTrue(
 // 3. Valid Request with PII -> 200 ok, scrubbed query and pii_was_redacted = true
 $resValid = $runConciergeSubrequest([
     'query' => 'Contact me at 0722000000 for event planning and catering',
-    'consent' => 1,
+    'consent' => $validStructuredConsent59d,
 ], ['REMOTE_ADDR' => '192.0.2.159']);
 assertTrue(
     ($resValid['status'] ?? '') === 'ok' &&
@@ -5826,7 +5834,7 @@ assertTrue(
 // 4. Repeated Query -> Response Cache hit (cached = true)
 $resCached = $runConciergeSubrequest([
     'query' => 'Contact me at 0722000000 for event planning and catering',
-    'consent' => 1,
+    'consent' => $validStructuredConsent59d,
 ], ['REMOTE_ADDR' => '192.0.2.159']);
 assertTrue(
     ($resCached['status'] ?? '') === 'ok' &&
@@ -5933,7 +5941,7 @@ $pdo->prepare("DELETE FROM rate_limits WHERE ip_hmac = :ip")->execute([':ip' => 
 // Prime the cache
 $resPrime = $runConciergeSubrequest([
     'query' => 'Need an accountant for quarterly filing',
-    'consent' => 1,
+    'consent' => $validStructuredConsent59d,
 ], ['REMOTE_ADDR' => $cachedIp]);
 assertTrue(($resPrime['status'] ?? '') === 'ok', '61b (#365): Initial query executed to prime cache');
 
@@ -5943,7 +5951,7 @@ assertTrue($rateCountAfterPrime === 1, '61b (#365): Priming query consumes exact
 // Subrequest with identical query should hit cache and NOT increment rate_limits
 $resCachedHit = $runConciergeSubrequest([
     'query' => 'Need an accountant for quarterly filing',
-    'consent' => 1,
+    'consent' => $validStructuredConsent59d,
 ], ['REMOTE_ADDR' => $cachedIp]);
 assertTrue(
     ($resCachedHit['status'] ?? '') === 'ok' && ($resCachedHit['cached'] ?? false) === true,
@@ -6908,9 +6916,271 @@ try {
     }
 }
 
-if ($initialDriver === 'sqlite') {
-    @unlink($unitTempSqlite);
-}
+// ==========================================
+// 79. Codex Pairing Adversarial Audit Remediations (#535: #536-#542)
+// ==========================================
+
+    // 79a (H-01, #536): Strict structured AI consent, independent 18+ attestation, timestamp & active notice version
+    $resScalar536 = $runConciergeSubrequest(['query' => 'Need a solar installer', 'consent' => 1]);
+    $resHeader536 = $runConciergeSubrequest(['query' => 'Need a solar installer'], ['HTTP_X_BBIZ_CONSENT' => '1']);
+    $resNoAdult536 = $runConciergeSubrequest([
+        'query' => 'Need a solar installer',
+        'consent' => ['granted' => true, 'adult_attested' => false, 'notice_version' => VettingPurger::PRIVACY_NOTICE_VERSION, 'consented_at' => gmdate('Y-m-d\TH:i:s\Z')],
+    ]);
+    $resStaleVer536 = $runConciergeSubrequest([
+        'query' => 'Need a solar installer',
+        'consent' => ['granted' => true, 'adult_attested' => true, 'notice_version' => '2026-11-v1', 'consented_at' => gmdate('Y-m-d\TH:i:s\Z')],
+    ]);
+    $resNoTs536 = $runConciergeSubrequest([
+        'query' => 'Need a solar installer',
+        'consent' => ['granted' => true, 'adult_attested' => true, 'notice_version' => VettingPurger::PRIVACY_NOTICE_VERSION],
+    ]);
+    $resExpiredTs536 = $runConciergeSubrequest([
+        'query' => 'Need a solar installer',
+        'consent' => ['granted' => true, 'adult_attested' => true, 'notice_version' => VettingPurger::PRIVACY_NOTICE_VERSION, 'consented_at' => '2024-01-01T00:00:00Z'],
+    ]);
+    $resImpossibleDate536 = $runConciergeSubrequest([
+        'query' => 'Need a solar installer',
+        'consent' => ['granted' => true, 'adult_attested' => true, 'notice_version' => VettingPurger::PRIVACY_NOTICE_VERSION, 'consented_at' => '2026-02-30T10:00:00Z'],
+    ]);
+    $idx536 = (string)file_get_contents(dirname(__DIR__) . '/public/index.php');
+    $dirJs536 = (string)file_get_contents(dirname(__DIR__) . '/public/assets/js/directory.js');
+    assertTrue(
+        ($resScalar536['code'] ?? '') === 'consent_required' &&
+        ($resHeader536['code'] ?? '') === 'consent_required' &&
+        ($resNoAdult536['code'] ?? '') === 'consent_required' &&
+        ($resStaleVer536['code'] ?? '') === 'consent_required' &&
+        ($resNoTs536['code'] ?? '') === 'consent_required' &&
+        ($resExpiredTs536['code'] ?? '') === 'consent_required' &&
+        ($resImpossibleDate536['code'] ?? '') === 'consent_required' &&
+        ($resStaleVer536['required_notice_version'] ?? '') === VettingPurger::PRIVACY_NOTICE_VERSION &&
+        str_contains($idx536, 'id="concierge-processing-consent"') &&
+        !str_contains($idx536, 'id="concierge-adult-attestation" data-testid="concierge-adult-attestation" style="margin-top:0.15rem;" checked') &&
+        !str_contains($dirJs536, "'X-BBIZ-Consent': '1'") &&
+        !str_contains($dirJs536, "return { granted: true, adult_attested: true, notice_version: '2026-11-v1' }") &&
+        str_contains($dirJs536, 'if (preservePending !== true)') &&
+        str_contains($dirJs536, '() => closeConciergeConsentModal(false)') &&
+        str_contains($dirJs536, 'delete state._pendingStarterPrompt;') &&
+        str_contains($dirJs536, 'errData.required_notice_version'),
+        '79a (#536): Concierge enforces structured consent, adult attestation, active notice version, strict calendar timestamp validity (rejecting Feb 30), and safe modal cancellation'
+    );
+
+    // 79b (H-02, #537): Transfer register and privacy notice cite accurate Kenya DPA ss. 48 & 49(1) + General Regulations Reg. 40-46
+    $reg537 = (string)file_get_contents(dirname(__DIR__) . '/docs/DPA_TRANSFER_REGISTER.md');
+    $priv537 = (string)file_get_contents(dirname(__DIR__) . '/public/privacy.php');
+    assertTrue(
+        !str_contains($reg537, '49(1)(a)') &&
+        !str_contains($reg537, '49(1)(b)') &&
+        !str_contains($reg537, '48(d)') &&
+        !str_contains($reg537, 's. 48(b)') &&
+        !str_contains($reg537, '30(1)(b)/(f)') &&
+        !str_contains($priv537, '49(1)(a)') &&
+        !str_contains($priv537, '49(1)(b)') &&
+        !str_contains($priv537, '48(d)') &&
+        !str_contains($priv537, 's. 48(b)') &&
+        !str_contains($priv537, 'Reg. 44') &&
+        str_contains($reg537, 's. 48(a)') &&
+        str_contains($reg537, 's. 48(c)(i)') &&
+        str_contains($reg537, 'Reg. 40(d)') &&
+        str_contains($reg537, 's. 30(1)(b)(vii)') &&
+        str_contains($reg537, 'Section 49(1)') &&
+        str_contains($priv537, 's. 48(a)') &&
+        str_contains($priv537, 'Reg. 40(d)') &&
+        str_contains($priv537, 's. 49(1)') &&
+        str_contains($priv537, 'ODPC adequacy'),
+        '79b (#537): Transfer register and privacy notice eliminate invalid citations and align strictly with Kenya DPA ss. 48-49 & General Regulations Reg. 40-46'
+    );
+
+    // 79c (M-01, #538): Outbound Gemini candidate payload obeys strict allowlist keys without names, towns, unmet_specialties, or PII
+    $syntheticRetriever538 = [
+        'direct_matches' => [[
+            'business_id' => 'BB-0999',
+            'name' => 'Dr. Jane Wanjiku Personal Practice',
+            'category_name' => 'Corporate Law',
+            'secondary_category_name' => 'Tax Advisory',
+            'town' => '14 Riverside Lane, Westlands',
+            'country' => 'Kenya',
+            'accepts_lpo' => 1,
+            'open_status' => 'OPEN',
+            'distance_km' => 3.456,
+            'tagline' => 'Call 0722123456 or email jane@example.com for corporate structuring and compliance.',
+            'match_rationale' => 'Matched Corporate Law',
+        ]],
+        'ecosystem_matches' => [[
+            'business_id' => 'BB-0998',
+            'name' => 'Kamau Home Accounting',
+            'category_name' => 'Accounting & Audit',
+            'underlying_need_label' => 'Tax & Audit Support',
+            'relationship_type' => 'companion',
+            'town' => 'House 12, Karen',
+            'country' => 'Kenya',
+            'accepts_lpo' => 0,
+            'open_status' => 'CLOSED',
+            'distance_km' => 8.12,
+        ]],
+        'unmet_ecosystem_specialties' => [[
+            'specialty_name' => 'Tax Advisory',
+            'underlying_need_label' => 'Tax Compliance',
+            'invite_prompt' => 'Invite a fellow Busherian!',
+        ]],
+    ];
+    $payload538 = \BusherianBiasharas\Services\ConciergeService::buildCandidatesPayload($syntheticRetriever538);
+    $payloadJson538 = (string)json_encode($payload538);
+    $topKeys538 = array_keys($payload538);
+    $directKeys538 = array_keys($payload538['direct_candidates'][0] ?? []);
+    $ecoKeys538 = array_keys($payload538['ecosystem_candidates'][0] ?? []);
+    assertTrue(
+        $topKeys538 === ['direct_candidates', 'ecosystem_candidates'] &&
+        $directKeys538 === ['business_id', 'specialty', 'secondary_specialty', 'country', 'accepts_lpo', 'open_status', 'distance_km', 'capability_summary'] &&
+        $ecoKeys538 === ['business_id', 'specialty', 'underlying_need_label', 'relationship_type', 'country', 'accepts_lpo', 'open_status', 'distance_km'] &&
+        $payload538['direct_candidates'][0]['business_id'] === 'BB-0999' &&
+        !str_contains($payloadJson538, 'Jane Wanjiku') &&
+        !str_contains($payloadJson538, 'Riverside Lane') &&
+        !str_contains($payloadJson538, 'Kamau Home') &&
+        !str_contains($payloadJson538, '0722123456') &&
+        !str_contains($payloadJson538, 'jane@example.com') &&
+        !str_contains($payloadJson538, 'Invite a fellow Busherian') &&
+        $payload538['direct_candidates'][0]['country'] === 'Kenya' &&
+        $payload538['direct_candidates'][0]['distance_km'] === 3.5,
+        '79c (#538): Outbound Gemini payload strictly obeys minimized allowlist contract (no names, towns, unmet_specialties, or unredacted PII)'
+    );
+
+    // 79d (M-02, #539): Outbound mail quota policy matrix & simulated per-recipient cooldown enforcement
+    $mailPolicy539 = AntiSpamGate::getOutboundMailQuotaPolicy();
+    $origEnv539 = getenv('APP_ENV');
+    putenv('APP_ENV=production');
+    $q1_539 = AntiSpamGate::checkAndRecordOutboundMailQuota($pdo, '198.51.100.201', 'cooldown539@example.com', true);
+    $q2_539 = AntiSpamGate::checkAndRecordOutboundMailQuota($pdo, '198.51.100.202', 'cooldown539@example.com', true);
+    if ($origEnv539 === false) {
+        putenv('APP_ENV');
+    } else {
+        putenv('APP_ENV=' . $origEnv539);
+    }
+    assertTrue(
+        ($mailPolicy539['public_forms']['per_ip_15m'] ?? 0) === 2 &&
+        ($mailPolicy539['public_forms']['per_ip_24h'] ?? 0) === 5 &&
+        ($mailPolicy539['owner_otp_auth']['per_ip_15m'] ?? 0) === 5 &&
+        ($mailPolicy539['owner_otp_auth']['per_recipient_cooldown_seconds'] ?? 0) === 60 &&
+        ($mailPolicy539['owner_otp_auth']['global_1h'] ?? 0) === 15 &&
+        $q1_539['allowed'] === true &&
+        $q2_539['allowed'] === false &&
+        ($q2_539['reason'] ?? '') === 'otp_recipient_cooldown_60s',
+        '79d (#539): AntiSpamGate exposes reconciled outbound mail policy and enforces 60s per-recipient OTP cooldown across IPs'
+    );
+
+    // 79e (M-03, #540): Cloudflare active ingress proxy disclosed in transfer register and privacy notice
+    assertTrue(
+        str_contains($reg537, 'Cloudflare, Inc.') &&
+        str_contains($reg537, 'Google Trust Services') &&
+        str_contains($priv537, 'Cloudflare, Inc.') &&
+        str_contains($priv537, 'Google Trust Services'),
+        '79e (#540): Both DPA_TRANSFER_REGISTER.md and public/privacy.php document active Cloudflare edge proxy & GTS TLS termination'
+    );
+
+    // 79f (L-01, #541): Every /api/*.php route documented in DPA_TRANSFER_REGISTER.md exists under public/
+    preg_match_all('#/api/[a-z0-9_-]+\.php#i', $reg537, $docApiMatches541);
+    $docApis541 = array_values(array_unique($docApiMatches541[0] ?? []));
+    $allDocApisExist541 = count($docApis541) >= 4;
+    foreach ($docApis541 as $apiPath541) {
+        if (!is_file(dirname(__DIR__) . '/public' . $apiPath541)) {
+            $allDocApisExist541 = false;
+            break;
+        }
+    }
+    assertTrue(
+        $allDocApisExist541 &&
+        !str_contains($reg537, '/api/route.php') &&
+        str_contains($reg537, '/api/route-directions.php'),
+        '79f (#541): Every /api/*.php endpoint referenced in DPA_TRANSFER_REGISTER.md exists under public/ (including /api/route-directions.php)'
+    );
+
+    // 79g (L-02, #542): Behavioral client-IP rate-limit isolation behind synthetic Cloudflare vs untrusted peers
+    $origRem542 = $_SERVER['REMOTE_ADDR'] ?? null;
+    $origCf542 = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? null;
+    try {
+        // Two distinct visitors behind same Cloudflare IPv4 proxy get independent rate-limit buckets
+        $_SERVER['REMOTE_ADDR'] = '104.21.66.51';
+        $_SERVER['HTTP_CF_CONNECTING_IP'] = '41.90.50.1';
+        $v1a = AntiSpamGate::checkAndRecordRateLimit($pdo, bbiz_client_ip(), 'cf_isolation_542', 1, 10, 100);
+        $v1b = AntiSpamGate::checkAndRecordRateLimit($pdo, bbiz_client_ip(), 'cf_isolation_542', 1, 10, 100);
+
+        $_SERVER['HTTP_CF_CONNECTING_IP'] = '41.90.50.2';
+        $v2a = AntiSpamGate::checkAndRecordRateLimit($pdo, bbiz_client_ip(), 'cf_isolation_542', 1, 10, 100);
+
+        // Untrusted peer rotating spoofed CF-Connecting-IP cannot bypass per-IP limit
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.88';
+        $_SERVER['HTTP_CF_CONNECTING_IP'] = '41.90.50.10';
+        $spoof1 = AntiSpamGate::checkAndRecordRateLimit($pdo, bbiz_client_ip(), 'cf_isolation_542', 1, 10, 100);
+        $_SERVER['HTTP_CF_CONNECTING_IP'] = '41.90.50.11';
+        $spoof2 = AntiSpamGate::checkAndRecordRateLimit($pdo, bbiz_client_ip(), 'cf_isolation_542', 1, 10, 100);
+
+        // Concierge subrequest behind Cloudflare proxy succeeds and groups rate limit under real visitor IP
+        $resCfConcierge542 = $runConciergeSubrequest(
+            ['query' => 'Looking for commercial catering', 'consent' => $validStructuredConsent59d],
+            ['REMOTE_ADDR' => '104.21.66.51', 'HTTP_CF_CONNECTING_IP' => '102.215.99.5']
+        );
+        Database::resetConnection();
+        $pdo = Database::getConnection();
+        $realVisitorHmac542 = AntiSpamGate::pseudonymizeIp('102.215.99.5');
+        $cfProxyHmac542 = AntiSpamGate::pseudonymizeIp('104.21.66.51');
+        $stmt542 = $pdo->prepare("SELECT COUNT(*) FROM rate_limits WHERE action_type = 'concierge_request' AND ip_hmac = :h");
+        $stmt542->execute([':h' => $realVisitorHmac542]);
+        $realVisitorHits542 = (int)$stmt542->fetchColumn();
+        $stmt542->execute([':h' => $cfProxyHmac542]);
+        $cfProxyHits542 = (int)$stmt542->fetchColumn();
+
+        assertTrue(
+            $v1a['allowed'] === true && $v1b['allowed'] === false && $v2a['allowed'] === true,
+            '79g-1 (#542): Distinct visitors behind Cloudflare IPv4 proxy receive independent rate-limit buckets'
+        );
+        assertTrue(
+            $spoof1['allowed'] === true && $spoof2['allowed'] === false,
+            '79g-2 (#542): Untrusted peer rotating spoofed CF-Connecting-IP headers cannot evade rate limits'
+        );
+        assertTrue(
+            ($resCfConcierge542['status'] ?? '') === 'ok',
+            '79g-3 (#542): Concierge subrequest behind Cloudflare proxy returns HTTP 200 ok'
+        );
+        assertTrue(
+            $realVisitorHits542 >= 1 && $cfProxyHits542 === 0,
+            '79g-4 (#542): Concierge rate limit groups under real visitor IP (' . $realVisitorHits542 . ') and not Cloudflare edge IP (' . $cfProxyHits542 . ')'
+        );
+
+        // Behavioral OwnerAuth session IP persistence behind Cloudflare vs untrusted peer (fixture required, never skipped)
+        $ownerRow542 = $pdo->query("SELECT id, email, auth_version FROM business_owners ORDER BY id ASC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+        assertTrue(is_array($ownerRow542) && !empty($ownerRow542['id']), '79g-5a (#542): Owner fixture exists for behavioral session IP verification');
+        $appSecret542 = Database::env('APP_HMAC_SECRET', 'dev_fallback_secret_key_32_bytes_min');
+        $_SERVER['REMOTE_ADDR'] = '104.21.66.51';
+        $_SERVER['HTTP_CF_CONNECTING_IP'] = '41.90.77.88';
+        \BusherianBiasharas\Services\OwnerAuth::establishOwnerSession($ownerRow542, false, $pdo);
+        $cfSessHmac542 = (string)$pdo->query("SELECT ip_hmac FROM owner_sessions ORDER BY id DESC LIMIT 1")->fetchColumn();
+
+        $_SERVER['REMOTE_ADDR'] = '198.51.100.91';
+        $_SERVER['HTTP_CF_CONNECTING_IP'] = '41.90.77.88';
+        \BusherianBiasharas\Services\OwnerAuth::establishOwnerSession($ownerRow542, false, $pdo);
+        $directSessHmac542 = (string)$pdo->query("SELECT ip_hmac FROM owner_sessions ORDER BY id DESC LIMIT 1")->fetchColumn();
+
+        assertTrue(
+            $cfSessHmac542 === hash_hmac('sha256', 'owner_sess_ip|41.90.77.88', $appSecret542) &&
+            $directSessHmac542 === hash_hmac('sha256', 'owner_sess_ip|198.51.100.91', $appSecret542),
+            '79g-5b (#542): OwnerAuth::establishOwnerSession persists pseudonymous real visitor IP behind Cloudflare and ignores spoofed header from untrusted peer'
+        );
+    } finally {
+        if ($origRem542 === null) {
+            unset($_SERVER['REMOTE_ADDR']);
+        } else {
+            $_SERVER['REMOTE_ADDR'] = $origRem542;
+        }
+        if ($origCf542 === null) {
+            unset($_SERVER['HTTP_CF_CONNECTING_IP']);
+        } else {
+            $_SERVER['HTTP_CF_CONNECTING_IP'] = $origCf542;
+        }
+    }
+
+    if ($initialDriver === 'sqlite') {
+        @unlink($unitTempSqlite);
+    }
 @rmdir($unitTempUploadsRoot . '/uploads/businesses');
 @rmdir($unitTempUploadsRoot . '/uploads');
 @rmdir($unitTempUploadsRoot);

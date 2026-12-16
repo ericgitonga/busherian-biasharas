@@ -1323,6 +1323,13 @@
       return;
     }
 
+    const consentPayload = getConciergeConsentPayload();
+    if (!hasConciergeConsent()) {
+      state._pendingStarterPrompt = q;
+      openConciergeConsentModal();
+      return;
+    }
+
     state.conciergeLoading = true;
     if (els.resultsCount) {
       els.resultsCount.textContent = 'Biashara Advisor is analyzing your inquiry…';
@@ -1339,11 +1346,9 @@
     }
 
     try {
-      const consentPayload = getConciergeConsentPayload();
       const payload = {
         query: q,
         consent: consentPayload,
-        adult_attestation: true,
         b2b_only: state.b2bReady ? 1 : 0,
         open_now_only: state.openNow ? 1 : 0,
         latitude: state.userLat,
@@ -1353,14 +1358,23 @@
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-BBIZ-Consent': '1',
-          'X-BBIZ-Adult': '1',
         },
         body: JSON.stringify(payload),
       });
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
+        if (res.status === 400 && errData.code === 'consent_required') {
+          try { localStorage.removeItem('bbiz_concierge_consent'); } catch (e) {}
+          if (errData.required_notice_version && els.conciergeModal) {
+            els.conciergeModal.dataset.noticeVersion = String(errData.required_notice_version);
+            const verLbl = document.getElementById('concierge-notice-version-label');
+            if (verLbl) verLbl.textContent = String(errData.required_notice_version);
+          }
+          state._pendingStarterPrompt = q;
+          openConciergeConsentModal();
+          return;
+        }
         const errMsg = errData.message || 'Unable to retrieve Biashara Advisor recommendations at this moment.';
         const retryAfterHeader = parseInt(res.headers.get('Retry-After') || '', 10);
         const retryAfterBody = parseInt(errData.retry_after || '', 10);
@@ -4607,14 +4621,32 @@
     });
   }
 
-  // Chapter 2 Chunk 9 (#343, #344, #345, #346): Biashara Concierge Modal & Interactions
+  // Chapter 2 Chunk 9 (#343, #344, #345, #346, #536): Biashara Concierge Modal & Interactions
+  function getActiveConciergeNoticeVersion() {
+    return (els.conciergeModal && els.conciergeModal.dataset && els.conciergeModal.dataset.noticeVersion)
+      ? els.conciergeModal.dataset.noticeVersion
+      : '2026-11-v4';
+  }
+
   function openConciergeConsentModal() {
     if (!els.conciergeModal) return;
+    const adultCheck = document.getElementById('concierge-adult-attestation');
+    const procCheck = document.getElementById('concierge-processing-consent');
+    const errBox = document.getElementById('concierge-consent-error');
+    if (adultCheck) adultCheck.checked = false;
+    if (procCheck) procCheck.checked = false;
+    if (errBox) {
+      errBox.textContent = '';
+      errBox.style.display = 'none';
+    }
     els.conciergeModal.hidden = false;
     els.conciergeModal.classList.add('open');
   }
 
-  function closeConciergeConsentModal() {
+  function closeConciergeConsentModal(preservePending) {
+    if (preservePending !== true) {
+      delete state._pendingStarterPrompt;
+    }
     if (!els.conciergeModal) return;
     els.conciergeModal.classList.remove('open');
     els.conciergeModal.hidden = true;
@@ -4667,9 +4699,17 @@
     try {
       const raw = localStorage.getItem('bbiz_concierge_consent');
       if (!raw) return false;
-      if (raw === 'granted') return true;
       const parsed = JSON.parse(raw);
-      return !!(parsed && parsed.granted);
+      const activeVersion = getActiveConciergeNoticeVersion();
+      return !!(
+        parsed &&
+        typeof parsed === 'object' &&
+        parsed.granted === true &&
+        parsed.adult_attested === true &&
+        parsed.notice_version === activeVersion &&
+        typeof parsed.consented_at === 'string' &&
+        parsed.consented_at.length >= 10
+      );
     } catch (e) {
       return false;
     }
@@ -4678,16 +4718,27 @@
   function getConciergeConsentPayload() {
     try {
       const raw = localStorage.getItem('bbiz_concierge_consent');
-      if (!raw) return { granted: false };
-      if (raw === 'granted') {
-        return { granted: true, adult_attested: true, notice_version: '2026-11-v1' };
+      if (!raw) {
+        return { granted: false, adult_attested: false, notice_version: '' };
       }
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        return parsed;
+      const activeVersion = getActiveConciergeNoticeVersion();
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        parsed.granted === true &&
+        parsed.adult_attested === true &&
+        parsed.notice_version === activeVersion
+      ) {
+        return {
+          granted: true,
+          adult_attested: true,
+          notice_version: parsed.notice_version,
+          consented_at: typeof parsed.consented_at === 'string' ? parsed.consented_at : ''
+        };
       }
     } catch (e) {}
-    return { granted: true, adult_attested: true, notice_version: '2026-11-v1' };
+    return { granted: false, adult_attested: false, notice_version: '' };
   }
 
   if (els.conciergeToggleBtn) {
@@ -4703,18 +4754,34 @@
   if (els.conciergeAcceptBtn) {
     els.conciergeAcceptBtn.addEventListener('click', () => {
       const adultCheck = document.getElementById('concierge-adult-attestation');
-      if (adultCheck && !adultCheck.checked) {
-        alert('Please confirm that you are 18 years of age or older to use Biashara Advisor.');
+      const procCheck = document.getElementById('concierge-processing-consent');
+      const errBox = document.getElementById('concierge-consent-error');
+      const missingAdult = !adultCheck || !adultCheck.checked;
+      const missingProc = !procCheck || !procCheck.checked;
+      if (missingAdult || missingProc) {
+        const msg = missingAdult && missingProc
+          ? 'Please confirm both your 18+ adult attestation and your consent to temporary AI query processing.'
+          : (missingAdult
+            ? 'Please confirm that you are 18 years of age or older to use Biashara Advisor.'
+            : 'Please tick the AI query processing consent box to use Biashara Advisor.');
+        if (errBox) {
+          errBox.textContent = msg;
+          errBox.style.display = 'block';
+        }
         return;
+      }
+      if (errBox) {
+        errBox.textContent = '';
+        errBox.style.display = 'none';
       }
       const record = {
         granted: true,
         adult_attested: true,
-        notice_version: '2026-11-v1',
+        notice_version: getActiveConciergeNoticeVersion(),
         consented_at: new Date().toISOString()
       };
       localStorage.setItem('bbiz_concierge_consent', JSON.stringify(record));
-      closeConciergeConsentModal();
+      closeConciergeConsentModal(true);
       setConciergeMode(true);
       if (state._pendingStarterPrompt) {
         const p = state._pendingStarterPrompt;
@@ -4735,6 +4802,7 @@
   if (resetConsentBtn) {
     resetConsentBtn.addEventListener('click', () => {
       localStorage.removeItem('bbiz_concierge_consent');
+      delete state._pendingStarterPrompt;
       if (els.searchInput) els.searchInput.value = '';
       state.searchQuery = '';
       if (els.searchClearBtn) els.searchClearBtn.style.display = 'none';
@@ -4744,15 +4812,15 @@
   }
 
   if (els.conciergeCancelBtn) {
-    els.conciergeCancelBtn.addEventListener('click', closeConciergeConsentModal);
+    els.conciergeCancelBtn.addEventListener('click', () => closeConciergeConsentModal(false));
   }
   if (els.conciergeCloseBtn) {
-    els.conciergeCloseBtn.addEventListener('click', closeConciergeConsentModal);
+    els.conciergeCloseBtn.addEventListener('click', () => closeConciergeConsentModal(false));
   }
   if (els.conciergeModal) {
     els.conciergeModal.addEventListener('click', (ev) => {
       if (ev.target === els.conciergeModal) {
-        closeConciergeConsentModal();
+        closeConciergeConsentModal(false);
       }
     });
   }

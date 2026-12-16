@@ -12,10 +12,42 @@ final class AntiSpamGate
     private const MAX_FORM_AGE_SECONDS = 7200; // 2 hours
     public const GLOBAL_OUTBOUND_MAIL_LIMIT_1H = 15;
     public const CENTRAL_DISPATCH_MAIL_LIMIT_1H = 15;
+    public const PUBLIC_FORM_IP_LIMIT_15M = 2;
+    public const PUBLIC_FORM_IP_LIMIT_24H = 5;
     public const OTP_RECIPIENT_COOLDOWN_SECONDS = 60;
     public const OTP_RECIPIENT_LIMIT_1H = 4;
     public const OTP_IP_LIMIT_15M = 5;
     public const OTP_IP_LIMIT_24H = 15;
+
+    /**
+     * Authoritative outbound mail quota matrix for audit and governance reconciliation (#539).
+     * Public unauthenticated forms follow the strict 2/15m & 5/24h per-IP baseline;
+     * Owner OTP auth layers per-recipient cooldown (60s) and hourly caps (4/h) with
+     * shared-NAT IP budgets (5/15m, 15/24h, #439), all bounded by the 15/1h global/central ceiling.
+     *
+     * @return array<string, array<string, int|string>>
+     */
+    public static function getOutboundMailQuotaPolicy(): array
+    {
+        return [
+            'public_forms' => [
+                'per_ip_15m' => self::PUBLIC_FORM_IP_LIMIT_15M,
+                'per_ip_24h' => self::PUBLIC_FORM_IP_LIMIT_24H,
+                'global_1h' => self::GLOBAL_OUTBOUND_MAIL_LIMIT_1H,
+                'central_dispatch_1h' => self::CENTRAL_DISPATCH_MAIL_LIMIT_1H,
+                'rationale' => 'Unauthenticated public forms (submission, takedown, appointment booking)',
+            ],
+            'owner_otp_auth' => [
+                'per_recipient_cooldown_seconds' => self::OTP_RECIPIENT_COOLDOWN_SECONDS,
+                'per_recipient_1h' => self::OTP_RECIPIENT_LIMIT_1H,
+                'per_ip_15m' => self::OTP_IP_LIMIT_15M,
+                'per_ip_24h' => self::OTP_IP_LIMIT_24H,
+                'global_1h' => self::GLOBAL_OUTBOUND_MAIL_LIMIT_1H,
+                'central_dispatch_1h' => self::CENTRAL_DISPATCH_MAIL_LIMIT_1H,
+                'rationale' => 'Shared alumni office/campus NAT allowance (#439) layered with strict per-recipient cooldowns and 15/1h global SMTP ceiling',
+            ],
+        ];
+    }
 
     private const BLOCKED_DOMAINS = [
         'telegra.ph',

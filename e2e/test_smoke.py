@@ -2669,8 +2669,33 @@ def test_playwright_ch2_chunk9_biashara_concierge_ui():
         modal.wait_for(state="visible", timeout=5000)
         assert "Kenya DPA 2019" in modal.inner_text()
 
-        # 2. Accept consent -> modal closes, advisor mode activates
+        # 2. Both adult attestation and AI processing consent checkboxes start unchecked and must be affirmatively ticked (#536)
+        adult_cb = page.get_by_test_id("concierge-adult-attestation")
+        proc_cb = page.get_by_test_id("concierge-processing-consent")
         accept_btn = page.get_by_test_id("concierge-consent-accept")
+        cancel_btn = page.get_by_test_id("concierge-consent-cancel")
+        assert not adult_cb.is_checked(), "Adult attestation checkbox must not be pre-checked"
+        assert not proc_cb.is_checked(), "AI processing consent checkbox must not be pre-checked"
+        accept_btn.click()
+        assert modal.is_visible(), "Modal must stay open if neither consent box is checked"
+        # Adult-only rejected
+        adult_cb.check()
+        accept_btn.click()
+        assert modal.is_visible(), "Modal must stay open when AI processing consent is unchecked"
+        # Processing-only rejected
+        adult_cb.uncheck()
+        proc_cb.check()
+        accept_btn.click()
+        assert modal.is_visible(), "Modal must stay open when adult attestation is unchecked"
+        # Cancel resets checkboxes & closes cleanly
+        cancel_btn.click()
+        modal.wait_for(state="hidden", timeout=5000)
+        # Re-open, tick both, accept -> activates advisor
+        toggle_pill.click()
+        modal.wait_for(state="visible", timeout=5000)
+        assert not adult_cb.is_checked() and not proc_cb.is_checked()
+        adult_cb.check()
+        proc_cb.check()
         accept_btn.click()
         modal.wait_for(state="hidden", timeout=5000)
 
@@ -2696,6 +2721,15 @@ def test_playwright_ch2_chunk9_biashara_concierge_ui():
         exit_btn.click()
         panel.wait_for(state="hidden", timeout=5000)
         page.get_by_test_id("biz-card").first.wait_for(state="visible", timeout=5000)
+
+        # 7. Stale notice_version in localStorage forces re-consent instead of bypassing modal (#536)
+        page.evaluate(
+            "localStorage.setItem('bbiz_concierge_consent', JSON.stringify({granted:true,adult_attested:true,notice_version:'2026-11-v1',consented_at:new Date().toISOString()}))"
+        )
+        toggle_pill.click()
+        modal.wait_for(state="visible", timeout=5000)
+        cancel_btn.click()
+        modal.wait_for(state="hidden", timeout=5000)
     finally:
         ctx.close()
 

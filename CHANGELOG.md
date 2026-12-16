@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.48.7] - 2026-12-16
+
+### Security, Privacy & Kenya DPA 2019 (Codex Pairing Adversarial Audit #535)
+- **Independent Biashara Advisor AI Consent & 18+ Attestation (`public/index.php`, `public/assets/js/directory.js`, `public/api/concierge.php`, `e2e/test_smoke.py`) (#536, H-01)**:
+  - Split the Biashara Advisor modal into two separate, unchecked affirmative checkboxes (`#concierge-adult-attestation` and `#concierge-processing-consent`) with concrete overseas transfer risk disclosure and dynamic active `PRIVACY_NOTICE_VERSION` tracking.
+  - Enforced strict structured server validation in `/api/concierge.php` (eliminating legacy scalar/header conflation), validating `granted === true`, `adult_attested === true`, active `notice_version`, and strict calendar `consented_at` ISO-8601 timestamps via `checkdate()` (rejecting impossible dates like Feb 30, expired >365d, or future >5m).
+  - Hardened `directory.js` to fail closed on corrupt/legacy/stale consent records, synchronize `required_notice_version` on `400 consent_required`, and clear abandoned `_pendingStarterPrompt` on modal cancellation/close/withdrawal via explicit `() => closeConciergeConsentModal(false)` wrappers.
+- **Kenya DPA 2019 ss. 48–49 & General Regulations Reg. 40–46 Reconciliation (`docs/DPA_TRANSFER_REGISTER.md`, `public/privacy.php`) (#537, H-02)**:
+  - Removed nonexistent `s. 49(1)(a)/(b)` and `s. 48(d)` subdivisions and unestablished `Reg. 44` adequacy assumptions, aligning every sub-processor entry accurately with **Section 48(a)/(c)**, **Section 49(1)**, **Section 30(1)(a)/(b)(vii)**, and **Data Protection (General) Regulations, 2021 Part VII (Reg. 40(d), 41, 45, 46)** with concrete overseas transfer risk disclosure.
+- **Minimized Opaque Outbound Gemini Candidate Payload (`src/Services/ConciergeService.php`) (#538, M-01)**:
+  - Stripped dedicated business `name`, street/town `location`, `match_rationale`, and `unmet_specialties` from `ConciergeService::buildCandidatesPayload()`, sending only opaque `business_id` references, taxonomy classifications, country, availability, rounded distance, and `QueryScrubber`-scrubbed `<= 160`-char capability summaries while hydrating authoritative names and contacts strictly locally from the database.
+- **Outbound Mail Rate-Limit Policy Matrix (`src/Services/AntiSpamGate.php`, `docs/DPA_TRANSFER_REGISTER.md`) (#539, M-02)**:
+  - Exposed `AntiSpamGate::getOutboundMailQuotaPolicy()` and documented the reconciled public-form (`2/15m`, `5/24h`) and shared-NAT Owner OTP (`60s` recipient cooldown, `4/h` recipient, `5/15m` IP, `15/24h` IP, #439) budgets under the shared `15/1h` global/central SMTP ceiling.
+- **Active Cloudflare Edge Proxy Disclosure (`docs/DPA_TRANSFER_REGISTER.md`, `public/privacy.php`) (#540, M-03)**:
+  - Documented live **Cloudflare, Inc.** reverse-proxy TLS termination (Google Trust Services `WE1 -> GTS Root R4 -> GlobalSign Root CA`, `Full (Strict)`), explicitly covering transient HTTP/TLS request and response traffic in transit, `Caching Level: Standard`, and disabled Rocket Loader / Email Address Obfuscation.
+- **Transfer Register Route Accuracy & Behavioral Client-IP Tests (`docs/DPA_TRANSFER_REGISTER.md`, `tests/run_unit_tests.php`) (#541 L-01, #542 L-02)**:
+  - Corrected `/api/route.php` to `/api/route-directions.php` with an automated test verifying every `/api/*.php` route cited in `DPA_TRANSFER_REGISTER.md` exists under `public/`.
+  - Added behavioral runtime assertions `#79a–#79g-5b` (447 PHP unit assertions total) verifying per-visitor rate-limit isolation, spoofed `CF-Connecting-IP` rejection, `/api/concierge.php` subrequest IP grouping, and `OwnerAuth::establishOwnerSession()` pseudonymous IP persistence behind synthetic Cloudflare vs untrusted peers.
+  - Aligned `public/sw.js` `CACHE_VERSION` (`bbiz-pwa-v0.48.7`).
+
 ## [0.48.6] - 2026-12-15
 
 ### Security & Infrastructure
