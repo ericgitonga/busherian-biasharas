@@ -150,7 +150,7 @@ final class Mailer
      * Wraps visitor contact & topic fields in `data-visitor-pii="1"` so third-party PII is automatically redacted
      * if a different person exports correspondence under Kenya DPA s. 38.
      */
-    public static function sendBookingInquiry(PDO $pdo, array $business, string $recipientEmail, array $inquiry): int
+    public static function sendBookingInquiry(PDO $pdo, array $business, string $recipientEmail, array $inquiry, bool $deferDispatch = false): int
     {
         $bizId = (int)($business['id'] ?? 0);
         $bizNameRaw = AntiSpamGate::sanitizeHeaderValue((string)($business['name'] ?? 'Busherian Business'));
@@ -194,7 +194,7 @@ final class Mailer
             </div>
         ";
 
-        return self::enqueueAndSend($pdo, $recipientEmail, $subject, $bodyHtml, $reqEmailClean, $bizId);
+        return self::enqueueAndSend($pdo, $recipientEmail, $subject, $bodyHtml, $reqEmailClean, $bizId, null, $deferDispatch);
     }
 
     public static function enqueueAndSend(
@@ -204,15 +204,17 @@ final class Mailer
         string $bodyHtml,
         ?string $replyTo = null,
         ?int $businessId = null,
-        ?int $expiresAt = null
+        ?int $expiresAt = null,
+        bool $deferDispatch = false
     ): int {
         $cleanReply = ($replyTo !== null && filter_var($replyTo, FILTER_VALIDATE_EMAIL))
             ? AntiSpamGate::sanitizeHeaderValue($replyTo)
             : null;
+        $nextRetryAt = $deferDispatch ? (time() + 900) : null;
 
         $stmt = $pdo->prepare("
             INSERT INTO email_outbox (business_id, recipient_email, reply_to, subject, body_html, status, attempts, lease_until, next_retry_at, expires_at, sent_at)
-            VALUES (:bid, :to, :rto, :subj, :body, 'queued', 0, NULL, NULL, :exp, NULL)
+            VALUES (:bid, :to, :rto, :subj, :body, 'queued', 0, NULL, :nra, :exp, NULL)
         ");
         $stmt->execute([
             ':bid' => ($businessId !== null && $businessId > 0) ? $businessId : null,
@@ -220,9 +222,14 @@ final class Mailer
             ':rto' => $cleanReply,
             ':subj' => AntiSpamGate::sanitizeHeaderValue($subject),
             ':body' => $bodyHtml,
+            ':nra' => $nextRetryAt,
             ':exp' => ($expiresAt !== null && $expiresAt > 0) ? $expiresAt : null,
         ]);
         $outboxId = (int)$pdo->lastInsertId();
+
+        if ($deferDispatch) {
+            return $outboxId;
+        }
 
         // Decouple network SMTP handshakes from open DB transactions (#188):
         // Never hold DB locks across network I/O or send phantom emails before commit.

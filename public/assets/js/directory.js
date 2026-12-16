@@ -4669,7 +4669,7 @@
     if (els.searchInput) {
       els.searchInput.placeholder = active
         ? "Describe your business challenge or project (e.g. Planning a company launch, commercial build, corporate retreat)..."
-        : "Search businesses, services, or Swahili terms (e.g., wakili, daktari, solar, coffee, Westlands)...";
+        : "Search businesses, services, or Kiswahili terms (e.g., wakili, daktari, solar, coffee, Westlands)...";
     }
 
     if (active) {

@@ -196,19 +196,26 @@ try {
         exit;
     }
 
+    $inquiryPayload = [
+        'requester_name' => $requesterName,
+        'requester_email' => $requesterEmail,
+        'requester_phone' => $requesterPhone,
+        'preferred_date' => $preferredDate,
+        'preferred_time' => $preferredTime,
+        'topic' => $topic,
+        'timezone' => $bizTz,
+        'timezone_abbr' => $bizDt->format('T'),
+    ];
+
     $mailQuota = AntiSpamGate::checkAndRecordOutboundMailQuota($pdo, $clientIp, $recipientEmail, false);
     $sent = false;
+    $outboxId = 0;
     if ($mailQuota['allowed']) {
-        $sent = (bool)Mailer::sendBookingInquiry($pdo, $biz, $recipientEmail, [
-            'requester_name' => $requesterName,
-            'requester_email' => $requesterEmail,
-            'requester_phone' => $requesterPhone,
-            'preferred_date' => $preferredDate,
-            'preferred_time' => $preferredTime,
-            'topic' => $topic,
-            'timezone' => $bizTz,
-            'timezone_abbr' => $bizDt->format('T'),
-        ]);
+        $outboxId = Mailer::sendBookingInquiry($pdo, $biz, $recipientEmail, $inquiryPayload, false);
+        $sent = ($outboxId > 0);
+    } else {
+        // Durably queue quota-delayed bookings in email_outbox (with data-visitor-pii wrapping & 30d purge) so inquiries are never silently dropped (#549)
+        $outboxId = Mailer::sendBookingInquiry($pdo, $biz, $recipientEmail, $inquiryPayload, true);
     }
 
     $viewerCtx = \BusherianBiasharas\Services\EngagementRanker::resolveViewerWithoutStartingAnonymousSession($pdo);
