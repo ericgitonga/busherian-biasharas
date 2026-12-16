@@ -10,6 +10,7 @@ use BusherianBiasharas\Services\ConciergeRetriever;
 use BusherianBiasharas\Services\ConciergeService;
 use BusherianBiasharas\Services\OwnerAuth;
 use BusherianBiasharas\Services\QueryScrubber;
+use BusherianBiasharas\Services\VettingPurger;
 
 // Anonymous JSON endpoint: zero Set-Cookie headers, zero visitor tracking profiles (Kenya DPA 2019)
 bbiz_send_security_headers(true);
@@ -49,28 +50,58 @@ if (strlen($raw) > 4096) {
 $decoded = json_decode($raw, true);
 $payload = is_array($decoded) ? $decoded : $_POST;
 
-// 1. Consent Verification (Kenya DPA 2019 ss. 25, 32, 33)
+// 1. Strict Structured Consent, Independent Adult Attestation & Timestamp Verification
+// (Kenya DPA 2019 ss. 25, 32, 33 & Data Protection (General) Regulations, 2021 Reg. 40(d), 46; #536)
+$requiredNoticeVersion = VettingPurger::PRIVACY_NOTICE_VERSION;
 $consentVal = $payload['consent'] ?? null;
 $hasConsent = false;
 $adultAttested = false;
+$noticeVersion = '';
+$consentedAtRaw = '';
+$consentedAtValid = false;
 
 if (is_array($consentVal)) {
-    $hasConsent = !empty($consentVal['granted']);
-    $adultAttested = !empty($consentVal['adult_attested']);
-} elseif (!empty($consentVal)) {
-    $hasConsent = true;
-    $adultAttested = true; // Scalar consent (1 or 'granted') includes adult attestation from UI modal
-} elseif (isset($_SERVER['HTTP_X_BBIZ_CONSENT']) && $_SERVER['HTTP_X_BBIZ_CONSENT'] === '1') {
-    $hasConsent = true;
-    $adultAttested = true;
+    $hasConsent = (($consentVal['granted'] ?? false) === true);
+    $adultAttested = (($consentVal['adult_attested'] ?? false) === true);
+    $noticeVersion = trim((string)($consentVal['notice_version'] ?? ''));
+    $consentedAtRaw = trim((string)($consentVal['consented_at'] ?? ''));
+    if (
+        $consentedAtRaw !== '' &&
+        preg_match('/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/', $consentedAtRaw, $tsParts)
+    ) {
+        $yr = (int)$tsParts[1];
+        $mo = (int)$tsParts[2];
+        $dy = (int)$tsParts[3];
+        $hr = (int)$tsParts[4];
+        $mn = (int)$tsParts[5];
+        $sc = (int)$tsParts[6];
+        $tzPart = $tsParts[7];
+        $tzValid = ($tzPart === 'Z');
+        if (!$tzValid && preg_match('/^[+-](\d{2}):(\d{2})$/', $tzPart, $tzM)) {
+            $tzValid = ((int)$tzM[1] <= 14 && (int)$tzM[2] <= 59);
+        }
+        if ($tzValid && checkdate($mo, $dy, $yr) && $hr <= 23 && $mn <= 59 && $sc <= 59) {
+            try {
+                $dt = new \DateTimeImmutable($consentedAtRaw);
+                $parsedTs = $dt->getTimestamp();
+                $nowTs = time();
+                if ($parsedTs <= ($nowTs + 300) && ($nowTs - $parsedTs) <= (365 * 86400)) {
+                    $consentedAtValid = true;
+                }
+            } catch (\Throwable $e) {
+                $consentedAtValid = false;
+            }
+        }
+    }
 }
 
-if (!$hasConsent || !$adultAttested) {
+if (!$hasConsent || !$adultAttested || $noticeVersion !== $requiredNoticeVersion || !$consentedAtValid) {
     http_response_code(400);
     echo json_encode([
         'status' => 'error',
         'code' => 'consent_required',
-        'message' => 'Kenya DPA consent and adult (18+) attestation are required to use Biashara Concierge.',
+        'required_notice_version' => $requiredNoticeVersion,
+        'message' => 'Explicit Kenya DPA AI processing consent, independent adult (18+) attestation, valid consent timestamp, and active notice version (' . $requiredNoticeVersion . ') are required to use Biashara Advisor.',
     ], JSON_UNESCAPED_SLASHES);
     exit;
 }

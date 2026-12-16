@@ -91,26 +91,38 @@ final class ConciergeService
     }
 
     /**
-     * Build a compact, prompt-injection-safe JSON payload of candidate listings for the LLM.
+     * Build a minimized, prompt-injection-safe JSON payload of opaque candidate references
+     * for external LLM ranking (Kenya DPA 2019 s. 25(d) data minimization, #538).
+     *
+     * Deliberately omits business trading names, street/town addresses, founder names,
+     * phone numbers, emails, and websites — authoritative presentation fields are hydrated
+     * strictly locally from MySQL/SQLite by verifyAndHydrateGrounding().
      *
      * @param array<string, mixed> $retrieverResult
      * @return array<string, mixed>
      */
     public static function buildCandidatesPayload(array $retrieverResult): array
     {
+        $sanitizeCapability = static function (string $text): string {
+            $scrubbed = QueryScrubber::scrub($text)['clean_query'] ?? '';
+            $safe = AiListingIndexer::sanitizePromptInjection($scrubbed);
+            if (function_exists('mb_substr')) {
+                return mb_substr($safe, 0, 160, 'UTF-8');
+            }
+            return substr($safe, 0, 160);
+        };
+
         $direct = [];
         foreach (array_slice($retrieverResult['direct_matches'] ?? [], 0, 15) as $d) {
             $direct[] = [
                 'business_id' => (string)($d['business_id'] ?? ''),
-                'name' => AiListingIndexer::sanitizePromptInjection((string)($d['name'] ?? '')),
                 'specialty' => AiListingIndexer::sanitizePromptInjection((string)($d['category_name'] ?? '')),
                 'secondary_specialty' => !empty($d['secondary_category_name']) ? AiListingIndexer::sanitizePromptInjection((string)$d['secondary_category_name']) : null,
-                'location' => AiListingIndexer::sanitizePromptInjection(($d['town'] ? $d['town'] . ', ' : '') . ($d['country'] ?? 'Kenya')),
+                'country' => AiListingIndexer::sanitizePromptInjection((string)($d['country'] ?? 'Kenya')),
                 'accepts_lpo' => !empty($d['accepts_lpo']),
                 'open_status' => $d['open_status'] ?? 'UNKNOWN',
-                'distance_km' => $d['distance_km'] ?? null,
-                'capability_summary' => AiListingIndexer::sanitizePromptInjection((string)($d['tagline'] ?? $d['description'] ?? '')),
-                'match_rationale' => AiListingIndexer::sanitizePromptInjection((string)($d['match_rationale'] ?? '')),
+                'distance_km' => isset($d['distance_km']) && $d['distance_km'] !== null ? round((float)$d['distance_km'], 1) : null,
+                'capability_summary' => $sanitizeCapability((string)($d['tagline'] ?? $d['description'] ?? '')),
             ];
         }
 
@@ -118,31 +130,19 @@ final class ConciergeService
         foreach (array_slice($retrieverResult['ecosystem_matches'] ?? [], 0, 10) as $e) {
             $ecosystem[] = [
                 'business_id' => (string)($e['business_id'] ?? ''),
-                'name' => AiListingIndexer::sanitizePromptInjection((string)($e['name'] ?? '')),
                 'specialty' => AiListingIndexer::sanitizePromptInjection((string)($e['category_name'] ?? '')),
                 'underlying_need_label' => AiListingIndexer::sanitizePromptInjection((string)($e['underlying_need_label'] ?? 'Companion Partner')),
                 'relationship_type' => $e['relationship_type'] ?? 'companion',
-                'location' => AiListingIndexer::sanitizePromptInjection(($e['town'] ? $e['town'] . ', ' : '') . ($e['country'] ?? 'Kenya')),
+                'country' => AiListingIndexer::sanitizePromptInjection((string)($e['country'] ?? 'Kenya')),
                 'accepts_lpo' => !empty($e['accepts_lpo']),
                 'open_status' => $e['open_status'] ?? 'UNKNOWN',
-                'distance_km' => $e['distance_km'] ?? null,
-                'companion_rationale' => AiListingIndexer::sanitizePromptInjection((string)($e['match_rationale'] ?? '')),
-            ];
-        }
-
-        $unmet = [];
-        foreach ($retrieverResult['unmet_ecosystem_specialties'] ?? [] as $u) {
-            $unmet[] = [
-                'specialty_name' => $u['specialty_name'],
-                'underlying_need_label' => $u['underlying_need_label'],
-                'invite_prompt' => $u['invite_prompt'],
+                'distance_km' => isset($e['distance_km']) && $e['distance_km'] !== null ? round((float)$e['distance_km'], 1) : null,
             ];
         }
 
         return [
             'direct_candidates' => $direct,
             'ecosystem_candidates' => $ecosystem,
-            'unmet_specialties' => $unmet,
         ];
     }
 
@@ -158,11 +158,11 @@ final class ConciergeService
         $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . urlencode($apiKey);
 
         $systemInstruction = "You are the Biashara Concierge for Busherian Biasharas, the verified business directory for Alliance High School (AHS) and Alliance Girls High School (AGHS) alumni.\n"
-            . "Your job is to recommend the best verified Busherian biasharas from the provided CANDIDATE LIST based on the visitor's question.\n\n"
+            . "Your job is to recommend the best verified Busherian biasharas from the provided opaque CANDIDATE LIST based on the visitor's question.\n\n"
             . "NON-NEGOTIABLE GROUNDING RULES:\n"
             . "1. You MAY ONLY recommend businesses that are explicitly listed in the direct_candidates or ecosystem_candidates arrays.\n"
-            . "2. You are STRICTLY FORBIDDEN from inventing or hallucinating businesses, names, phone numbers, WhatsApp links, or addresses.\n"
-            . "3. For each recommended business, you MUST provide its exact business_id and a 1-2 sentence tailored_reason explaining why it fits the user's inquiry.\n"
+            . "2. You are STRICTLY FORBIDDEN from inventing or hallucinating business names, phone numbers, WhatsApp links, emails, or street addresses (candidate names and contacts are attached locally by the directory UI).\n"
+            . "3. For each recommended business, you MUST provide its exact business_id and a 1-2 sentence tailored_reason explaining why its specialty and capability fit the user's inquiry.\n"
             . "4. Divide recommendations into direct_recommendations (addressing the primary ask) and ecosystem_recommendations (complementary lifecycle partners).\n"
             . "5. Maintain a warm, respectful alumni tone (Kiswahili greetings like 'Karibu' or 'Hongera' are welcome where natural). Keep conversational_response under 3 sentences.";
 
