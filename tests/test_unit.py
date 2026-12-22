@@ -205,7 +205,7 @@ def test_ftps_deploy_tls_context_and_path_safety():
         with pytest.raises(ValueError):
             ftps_mod.validate_relative_deploy_path(forbidden)
 
-    for wf_name in ("deploy-ftp.yml", "deploy-preprod.yml"):
+    for wf_name in ("deploy-ftp.yml", "deploy-preview.yml"):
         wf_src = (ROOT / ".github" / "workflows" / wf_name).read_text()
         assert "ftps_deploy.py" in wf_src
         assert "ftplib.FTP_TLS()" not in wf_src
@@ -742,3 +742,24 @@ def test_webcron_endpoint_and_scheduled_workflow_integrity():
     assert "cron:" in workflow_content
     assert "CRON_SECRET" in workflow_content
     assert "/api/cron.php" in workflow_content
+
+
+def test_concierge_uses_header_api_key_and_workflows_valid_yaml():
+    """Africa x AI P0 (#556, #557): Gemini API key sent via header and all workflow YAML clean."""
+    import re
+    import yaml
+
+    service_php = (ROOT / "src" / "Services" / "ConciergeService.php").read_text(encoding="utf-8")
+    assert not re.search(r"generativelanguage\.googleapis\.com[^\n]*[?&]key=", service_php), (
+        "ConciergeService.php must not pass Gemini API key in URL query string"
+    )
+    assert "x-goog-api-key:" in service_php, "ConciergeService.php must send x-goog-api-key header"
+
+    wf_dir = ROOT / ".github" / "workflows"
+    for wf in sorted(wf_dir.glob("*.yml")):
+        parsed = yaml.safe_load(wf.read_text(encoding="utf-8"))
+        assert isinstance(parsed, dict), f"Workflow {wf.name} did not parse to a mapping"
+
+    preprod_src = (wf_dir / "deploy-preprod.yml").read_text(encoding="utf-8")
+    assert "ftps_deploy.py" not in preprod_src, "Retired deploy-preprod.yml must not invoke ftps_deploy.py"
+

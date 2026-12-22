@@ -155,7 +155,7 @@ final class ConciergeService
         string $apiKey,
         string $model = self::DEFAULT_MODEL
     ): ?array {
-        $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . urlencode($apiKey);
+        $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
 
         $systemInstruction = "You are the Biashara Concierge for Busherian Biasharas, the verified business directory for Alliance High School (AHS) and Alliance Girls High School (AGHS) alumni.\n"
             . "Your job is to recommend the best verified Busherian biasharas from the provided opaque CANDIDATE LIST based on the visitor's question.\n\n"
@@ -238,6 +238,7 @@ final class ConciergeService
             CURLOPT_HTTPHEADER => [
                 'Content-Type: application/json',
                 'Accept: application/json',
+                'x-goog-api-key: ' . $apiKey,
             ],
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => self::TIMEOUT_SECONDS,
