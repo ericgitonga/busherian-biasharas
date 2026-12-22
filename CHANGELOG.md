@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.48.9] - 2026-12-22
+
+### Security & CI Hygiene
+- Moved Gemini API key from URL query string (`?key=`) to the `x-goog-api-key` HTTP header in `src/Services/ConciergeService.php` (closes #556).
+- Removed orphaned trailing `ftps_deploy.py` command line from retired `.github/workflows/deploy-preprod.yml` and set `permissions: contents: read` (closes #557).
+- Added `.github/dependabot.yml` for weekly GitHub Actions CVE monitoring (closes #558).
+- Added regression assertions in `tests/test_unit.py` verifying header-based Gemini auth and valid workflow YAML across `.github/workflows/*.yml`.
+
 ## [0.48.8] - 2026-12-16
 
 ### Security, Kenya DPA 2019 & AI Faithfulness (Multi-Lens Scrutiny #544)

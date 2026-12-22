@@ -17,7 +17,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - run: pip install pytest
+      - run: pip install pytest pyyaml
 
       - name: Run PHP & Python unit test suite (SQLite)
         env:
@@ -55,7 +55,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - run: pip install pytest
+      - run: pip install pytest pyyaml
 
       - name: Run PHP & Python unit test suite against MySQL 8.0
         env:
