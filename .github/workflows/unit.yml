@@ -13,7 +13,7 @@ jobs:
       - name: Verify PHP CLI & Extensions
         run: php -v && php -m
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
@@ -51,7 +51,7 @@ jobs:
       - name: Verify PHP CLI & PDO MySQL Extension
         run: php -v && php -m | grep -i pdo_mysql
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
