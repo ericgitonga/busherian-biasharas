@@ -8,7 +8,7 @@ jobs:
   unit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Verify PHP CLI & Extensions
         run: php -v && php -m
@@ -46,7 +46,7 @@ jobs:
           --health-timeout=5s
           --health-retries=12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Verify PHP CLI & PDO MySQL Extension
         run: php -v && php -m | grep -i pdo_mysql
