@@ -73,3 +73,13 @@ jobs:
           "
 
           echo "WebCron execution completed successfully."
+
+  homepage-sentinel:
+    name: Homepage Integrity & Anti-Cloaking Sentinel (#563)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Verify live homepage & sitemap integrity
+        run: python3 .github/scripts/homepage_sentinel.py --base-url "https://www.busherianbiasharas.com"
