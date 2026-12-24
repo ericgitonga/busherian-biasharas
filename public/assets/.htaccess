@@ -1,0 +1,16 @@
+# Prevent script execution in static assets directory (Security Hardening #562)
+Options -Indexes
+
+<IfModule mod_php.c>
+  php_flag engine off
+</IfModule>
+
+<FilesMatch "(?i)(^\.user\.ini$|^\.htaccess$|\.(php[0-9]*|phtml|phar|pl|py|cgi|sh)(\.|$))">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>

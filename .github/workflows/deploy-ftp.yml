@@ -150,3 +150,6 @@ jobs:
           print(f"ERROR: Post-deploy readiness check failed: {last_err}", file=sys.stderr)
           sys.exit(1)
           PYEOF
+
+      - name: Verify live homepage integrity & anti-cloaking sentinel (#563)
+        run: python3 .github/scripts/homepage_sentinel.py --base-url "https://www.busherianbiasharas.com"

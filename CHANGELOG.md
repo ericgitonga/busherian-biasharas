@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.48.10] - 2026-12-24
+
+### Security Hardening (Incident Response & Codex Second-Pair-of-Eyes Verification)
+- Added `public/assets/.htaccess` and hardened `public/uploads/.htaccess` with `Options -Indexes`, `php_flag engine off`, and case-insensitive (`(?i)`) compound-extension `FilesMatch` rules blocking `.php[0-9]*`, `.phtml`, `.phar`, `.pl`, `.py`, `.cgi`, `.sh`, `.user.ini`, and `.htaccess` (plus `.svg`/`.html`/`.htm`/`.js` in `uploads/`) while preserving static assets (closes #562).
+- Added shared `.github/scripts/homepage_sentinel.py` (HTML parser, strict HTTPS/same-host redirect handler, `Content-Encoding` and size bounds, UTF-8 BOM check including leading whitespace, structured XML sitemap validation with explicit clean-HTML fallback, immediate failure on integrity violations without retrying) and wired it into `.github/workflows/deploy-ftp.yml` and an independent `homepage-sentinel` job in `.github/workflows/scheduled-cron.yml` (closes #563).
+- Added raw-regex (no `re.IGNORECASE`) and fixture-driven behavioral regression tests in `tests/test_unit.py`, and aligned `public/sw.js` `CACHE_VERSION` (`bbiz-pwa-v0.48.10`).
+
 ## [0.48.9] - 2026-12-22
 
 ### Security & CI Hygiene

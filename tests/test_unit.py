@@ -763,3 +763,129 @@ def test_concierge_uses_header_api_key_and_workflows_valid_yaml():
     preprod_src = (wf_dir / "deploy-preprod.yml").read_text(encoding="utf-8")
     assert "ftps_deploy.py" not in preprod_src, "Retired deploy-preprod.yml must not invoke ftps_deploy.py"
 
+
+def test_assets_htaccess_blocks_script_execution_without_blocking_static_assets():
+    """Security Hardening (#562): raw Apache FilesMatch regex blocks scripts case-insensitively and compound ext."""
+    import re
+
+    for rel, extra_blocked, must_allow in [
+        (
+            "public/assets/.htaccess",
+            (),
+            ("app.css", "directory.js", "logo.svg", "photo.webp", "icon.png", "pic.jpg", "font.woff2", "index.html"),
+        ),
+        (
+            "public/uploads/.htaccess",
+            ("evil.SVG", "x.html.jpg", "x.Js"),
+            ("photo.webp", "pic.jpg", "pic.JPG", "logo.png"),
+        ),
+    ]:
+        htaccess = ROOT / rel
+        assert htaccess.is_file(), f"{rel} must exist"
+        content = htaccess.read_text(encoding="utf-8")
+        assert "Options -Indexes" in content
+        assert "php_flag engine off" in content
+        assert "Require all denied" in content
+        m = re.search(r'<FilesMatch\s+"([^"]+)"', content)
+        assert m is not None, f"FilesMatch rule missing in {rel}"
+        # Compile WITHOUT re.IGNORECASE so the deployed Apache regex itself proves case-insensitivity!
+        pattern = re.compile(m.group(1))
+        blocked_cases = (
+            "shell.php",
+            "shell.PHP",
+            "drop.PhAr",
+            "backdoor.phtml",
+            "x.php3",
+            "x.php6",
+            "x.php8",
+            "shell.php.jpg",
+            "run.SH",
+            "a.cgi",
+            "b.PY",
+            ".user.ini",
+            ".htaccess",
+        ) + extra_blocked
+        for blocked in blocked_cases:
+            assert pattern.search(blocked), f"Expected {blocked} to be blocked by RAW regex in {rel}"
+        for allowed in must_allow:
+            assert not pattern.search(allowed), f"Static asset {allowed} must NOT be blocked by {rel}"
+
+
+def test_deploy_and_cron_workflows_enforce_homepage_anticloaking_sentinel(monkeypatch):
+    """Security Hardening (#563): independent sentinel job + behavioral validation of homepage_sentinel.py."""
+    import importlib.util
+    import urllib.error
+    import yaml
+
+    wf_dir = ROOT / ".github" / "workflows"
+    deploy_wf = yaml.safe_load((wf_dir / "deploy-ftp.yml").read_text(encoding="utf-8"))
+    cron_wf = yaml.safe_load((wf_dir / "scheduled-cron.yml").read_text(encoding="utf-8"))
+    assert isinstance(deploy_wf, dict) and isinstance(cron_wf, dict)
+    assert "homepage_sentinel.py" in (wf_dir / "deploy-ftp.yml").read_text(encoding="utf-8")
+    # Independent job requirement: homepage-sentinel must NOT depend on trigger-cron!
+    assert "homepage-sentinel" in cron_wf["jobs"], "scheduled-cron.yml must define independent homepage-sentinel job"
+    assert "needs" not in cron_wf["jobs"]["homepage-sentinel"], "homepage-sentinel must run even if trigger-cron fails"
+    assert "homepage_sentinel.py" in str(cron_wf["jobs"]["homepage-sentinel"])
+
+    spec = importlib.util.spec_from_file_location("homepage_sentinel", ROOT / ".github" / "scripts" / "homepage_sentinel.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    pad = "x" * 21000
+    clean_html = f'<!DOCTYPE html><html lang="en"><head><title>Busherian Biasharas — Directory</title></head><body>{pad}</body></html>'.encode("utf-8")
+    info = mod.validate_homepage_payload(clean_html, "homepage-browser")
+    assert info["lang"] == "en" and info["bytes"] == len(clean_html)
+
+    # 3-byte BOM blank page (exact 24 Dec incident)
+    with pytest.raises(mod.SentinelIntegrityError, match="BOM"):
+        mod.validate_homepage_payload(b"\xef\xbb\xbf", "homepage-browser")
+
+    # Whitespace-prefixed BOM
+    with pytest.raises(mod.SentinelIntegrityError, match="BOM"):
+        mod.validate_homepage_payload(b"  \xef\xbb\xbf" + clean_html, "homepage-browser")
+
+    # Single-quoted Japanese cloaker
+    ja_html = f"<!doctype html><HTML LANG='ja'><head><title>AW78</title></head><body>{pad}</body></HTML>".encode("utf-8")
+    with pytest.raises(mod.SentinelIntegrityError, match="Japanese"):
+        mod.validate_homepage_payload(ja_html, "homepage-googlebot")
+
+    # Wrong title even with lang=en
+    wrong_title = f'<!DOCTYPE html><html lang="en"><head><title>Other Site</title></head><body>{pad}</body></html>'.encode("utf-8")
+    with pytest.raises(mod.SentinelIntegrityError, match="title"):
+        mod.validate_homepage_payload(wrong_title, "homepage-browser")
+
+    # Sitemap checks
+    with pytest.raises(mod.SentinelIntegrityError, match="Empty"):
+        mod.validate_sitemap_payload(b"   ", "www.busherianbiasharas.com")
+    with pytest.raises(mod.SentinelIntegrityError, match="/goods/"):
+        mod.validate_sitemap_payload(b'<urlset><url><loc>https://www.busherianbiasharas.com/goods/123</loc></url></urlset>', "www.busherianbiasharas.com")
+    with pytest.raises(mod.SentinelIntegrityError, match="Malformed"):
+        mod.validate_sitemap_payload(b"<urlset><broken", "www.busherianbiasharas.com")
+    with pytest.raises(mod.SentinelIntegrityError, match="Foreign host"):
+        mod.validate_sitemap_payload(b'<urlset><url><loc>https://evil.example/a</loc></url></urlset>', "www.busherianbiasharas.com")
+
+    valid_xml = b'<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://www.busherianbiasharas.com/</loc></url></urlset>'
+    assert mod.validate_sitemap_payload(valid_xml, "www.busherianbiasharas.com")["mode"] == "xml"
+    assert mod.validate_sitemap_payload(clean_html, "www.busherianbiasharas.com")["mode"] == "html_fallback_absent"
+
+    # Integrity errors MUST NOT be retried; transient errors ARE retried.
+    calls = {"count": 0}
+    def fake_fetch_integrity(url, ua, **kw):
+        calls["count"] += 1
+        return 200, b"\xef\xbb\xbf", "DYNAMIC", url
+    monkeypatch.setattr(mod, "_fetch_url", fake_fetch_integrity)
+    with pytest.raises(mod.SentinelIntegrityError):
+        mod.run_checks("https://www.busherianbiasharas.com", retries=3, retry_delay=0)
+    assert calls["count"] == 1, "Integrity failures must fail immediately without retrying"
+
+    calls["count"] = 0
+    def fake_fetch_transient(url, ua, **kw):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise urllib.error.URLError("temporary reset")
+        return 200, clean_html, "DYNAMIC", url
+    monkeypatch.setattr(mod, "_fetch_url", fake_fetch_transient)
+    results = mod.run_checks("https://www.busherianbiasharas.com", retries=3, retry_delay=0)
+    assert len(results) == 3 and results[0]["attempt"] == 2
+
