@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.48.11] - 2026-12-26
+
+### Features (Parent #565)
+- **Public Directory Founder Filter (Kenya DPA 2019 Opt-In Only) (#566)**:
+  - Added `?founder=` query filtering and opted-in `founder_name` keyword search in `public/api/businesses.php` (strictly scoped to `founder_role IN ('founder', 'co_founder')`, never joining `business_owners`).
+  - Added collapsible **FOUNDER** filter list with grouped case-insensitive listing counts in `#filters-sidebar`, `#sheet-filter-founder` dropdown in the mobile filter sheet, `window.INITIAL_FOUNDERS`, and clickable founder attribution pills on business cards and detail pages in `public/index.php`, `public/assets/css/app.css`, and `public/assets/js/directory.js`.
+- **Admin Console Registered Owner / Founder Filter (#567)**:
+  - Added `?owner_id=` filtering and `#admin-filter-owner` dropdown in `public/admin/index.php` using `ONLY_FULL_GROUP_BY`-safe queries matching both `business_owner_links` and case-insensitive `businesses.owner_email`, plus `b.founder_name` keyword search and clickable owner filter links on business rows.
+  - Added "View all N listing(s) →" cross-links on `public/admin/users.php` to jump directly to an owner's listings in `/admin/index.php`.
+- Added regression assertions covering opted-in grouping, Kenya DPA 2019 non-opt-in isolation, `open_now=1` parity, and admin owner counts in `tests/test_streamlined_directory_features.php`, and aligned `public/sw.js` `CACHE_VERSION` (`bbiz-pwa-v0.48.11`).
+
 ## [0.48.10] - 2026-12-24
 
 ### Security Hardening (Incident Response & Codex Second-Pair-of-Eyes Verification)

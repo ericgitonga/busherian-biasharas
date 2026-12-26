@@ -46,6 +46,7 @@ try {
     $specId     = isset($_GET['specialty_id']) && $_GET['specialty_id'] !== '' ? (int)$_GET['specialty_id'] : null;
     $country    = mb_substr(trim((string)($_GET['country'] ?? '')), 0, 80);
     $cityCounty = mb_substr(trim((string)($_GET['city_county'] ?? '')), 0, 100);
+    $founder    = mb_substr(trim((string)($_GET['founder'] ?? '')), 0, 120);
     $school     = strtoupper(trim((string)($_GET['school'] ?? '')));
     $mode       = strtolower(trim((string)($_GET['service_mode'] ?? '')));
     $openNow    = !empty($_GET['open_now']) && $_GET['open_now'] !== '0' && $_GET['open_now'] !== 'false';
@@ -106,6 +107,11 @@ try {
         $fromWhereSql .= " AND LOWER(b.city_county) = LOWER(:city_county)";
         $params[':city_county'] = $cityCounty;
     }
+    if ($founder !== '') {
+        // Strict Kenya DPA 2019 opt-in boundary: filter ONLY opted-in public founder attributions (never join business_owners)
+        $fromWhereSql .= " AND b.founder_role IN ('founder', 'co_founder') AND b.founder_name IS NOT NULL AND LOWER(TRIM(b.founder_name)) = LOWER(:founder_name)";
+        $params[':founder_name'] = $founder;
+    }
     if (in_array($school, ['AHS', 'AGHS'], true)) {
         $fromWhereSql .= " AND (b.school_badge = :school OR b.school_badge = 'BOTH')";
         $params[':school'] = $school;
@@ -138,7 +144,7 @@ try {
     if ($q !== '') {
         $expandedTerms = CategoryMatcher::expandSearchTerms($q);
         $orClauses = [];
-        $colsToSearch = ['b.name', 'b.tagline', 'b.description', 'sec.name', 'spec.name', "COALESCE(sec2.name, '')", "COALESCE(spec2.name, '')", 'b.area_neighborhood', 'b.country', 'b.city_county', 'b.street_road'];
+        $colsToSearch = ['b.name', 'b.tagline', 'b.description', 'sec.name', 'spec.name', "COALESCE(sec2.name, '')", "COALESCE(spec2.name, '')", "CASE WHEN b.founder_role IN ('founder', 'co_founder') THEN COALESCE(b.founder_name, '') ELSE '' END", 'b.area_neighborhood', 'b.country', 'b.city_county', 'b.street_road'];
         foreach ($expandedTerms as $idx => $term) {
             $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $term);
             $val = '%' . $escaped . '%';
@@ -406,10 +412,10 @@ try {
             'description' => $row['description'],
             'school_badge' => $row['school_badge'],
             'logo_path' => !empty($row['logo_path']) ? (string)$row['logo_path'] : null,
-            'founder_role' => $row['founder_role'] ?? 'none',
-            'founder_name' => $row['founder_name'] ?? null,
-            'founder_school' => $row['founder_school'] ?? null,
-            'founder_year' => $row['founder_year'] ?? null,
+            'founder_role' => in_array($row['founder_role'] ?? 'none', ['founder', 'co_founder'], true) ? $row['founder_role'] : 'none',
+            'founder_name' => in_array($row['founder_role'] ?? 'none', ['founder', 'co_founder'], true) ? ($row['founder_name'] ?? null) : null,
+            'founder_school' => in_array($row['founder_role'] ?? 'none', ['founder', 'co_founder'], true) ? ($row['founder_school'] ?? null) : null,
+            'founder_year' => in_array($row['founder_role'] ?? 'none', ['founder', 'co_founder'], true) ? ($row['founder_year'] ?? null) : null,
             'sector_id' => (int)$row['sector_id'],
             'sector_name' => $row['sector_name'],
             'specialty_id' => (int)$row['specialty_id'],
