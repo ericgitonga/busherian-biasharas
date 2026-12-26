@@ -179,6 +179,40 @@ $pendingRows = $pendingStmt->fetchAll();
 // All existing businesses (for Edit / Unpublish / Delete management)
 $searchQ = trim((string)($_GET['q'] ?? ''));
 $statusFilter = trim((string)($_GET['status'] ?? ''));
+$ownerFilter = isset($_GET['owner_id']) && $_GET['owner_id'] !== '' ? max(0, (int)$_GET['owner_id']) : 0;
+
+// Registered owners with at least 1 associated business (ONLY_FULL_GROUP_BY-safe for MySQL 8.0 & SQLite #567)
+$ownerOptionsStmt = $pdo->query("
+    SELECT
+        o.id,
+        o.full_name,
+        o.email,
+        COUNT(DISTINCT b.id) AS biz_count
+    FROM business_owners o
+    INNER JOIN businesses b
+      ON EXISTS (
+           SELECT 1 FROM business_owner_links bol
+           WHERE bol.owner_id = o.id AND bol.business_id = b.id
+         )
+         OR (b.owner_email IS NOT NULL AND b.owner_email != '' AND LOWER(TRIM(b.owner_email)) = LOWER(TRIM(o.email)))
+    GROUP BY o.id, o.full_name, o.email
+    ORDER BY LOWER(COALESCE(NULLIF(TRIM(o.full_name), ''), o.email)) ASC
+");
+$ownerOptions = $ownerOptionsStmt->fetchAll(PDO::FETCH_ASSOC);
+$ownerEmailById = [];
+foreach ($ownerOptions as $oOpt) {
+    $ownerEmailById[(int)$oOpt['id']] = (string)$oOpt['email'];
+}
+$selectedOwnerEmail = '';
+if ($ownerFilter > 0) {
+    if (isset($ownerEmailById[$ownerFilter])) {
+        $selectedOwnerEmail = $ownerEmailById[$ownerFilter];
+    } else {
+        $ownerLookupStmt = $pdo->prepare("SELECT email FROM business_owners WHERE id = :oid LIMIT 1");
+        $ownerLookupStmt->execute([':oid' => $ownerFilter]);
+        $selectedOwnerEmail = (string)($ownerLookupStmt->fetchColumn() ?: '');
+    }
+}
 
 $allowedSortCols = [
     'number'   => 'b.business_number',
@@ -208,13 +242,25 @@ $allSql = "
 ";
 $allParams = [];
 if ($searchQ !== '') {
-    $allSql .= " AND (b.name LIKE :q1 OR b.website_url LIKE :q2 OR b.city_county LIKE :q3 OR spec.name LIKE :q4 OR b.business_id LIKE :q5)";
+    $allSql .= " AND (b.name LIKE :q1 OR b.website_url LIKE :q2 OR b.city_county LIKE :q3 OR spec.name LIKE :q4 OR b.business_id LIKE :q5 OR COALESCE(b.founder_name, '') LIKE :q6)";
     $qVal = '%' . $searchQ . '%';
     $allParams[':q1'] = $qVal;
     $allParams[':q2'] = $qVal;
     $allParams[':q3'] = $qVal;
     $allParams[':q4'] = $qVal;
     $allParams[':q5'] = $qVal;
+    $allParams[':q6'] = $qVal;
+}
+if ($ownerFilter > 0) {
+    if ($selectedOwnerEmail !== '') {
+        // Distinct named placeholders for MySQL 8.0 native prepared statements
+        $allSql .= " AND (EXISTS (SELECT 1 FROM business_owner_links bol_f WHERE bol_f.business_id = b.id AND bol_f.owner_id = :owner_filter_id) OR (b.owner_email IS NOT NULL AND b.owner_email != '' AND LOWER(TRIM(b.owner_email)) = LOWER(TRIM(:owner_filter_email))))";
+        $allParams[':owner_filter_id'] = $ownerFilter;
+        $allParams[':owner_filter_email'] = $selectedOwnerEmail;
+    } else {
+        $allSql .= " AND EXISTS (SELECT 1 FROM business_owner_links bol_f WHERE bol_f.business_id = b.id AND bol_f.owner_id = :owner_filter_id)";
+        $allParams[':owner_filter_id'] = $ownerFilter;
+    }
 }
 if ($statusFilter === 'unmapped_category') {
     $allSql .= " AND (sec.id IS NULL OR spec.id IS NULL)";
@@ -283,13 +329,16 @@ $pagedBusinesses = array_slice($allBusinesses, $pageOffset, $perPage);
 $showingFrom = $totalMatchingBusinesses === 0 ? 0 : ($pageOffset + 1);
 $showingTo = min($totalMatchingBusinesses, $pageOffset + count($pagedBusinesses));
 
-$buildAdminPageUrl = static function (int $targetPage) use ($searchQ, $statusFilter, $perPage, $sortCol, $sortDir): string {
+$buildAdminPageUrl = static function (int $targetPage) use ($searchQ, $statusFilter, $ownerFilter, $perPage, $sortCol, $sortDir): string {
     $qp = ['per_page' => $perPage, 'page' => $targetPage];
     if ($searchQ !== '') {
         $qp['q'] = $searchQ;
     }
     if ($statusFilter !== '') {
         $qp['status'] = $statusFilter;
+    }
+    if ($ownerFilter > 0) {
+        $qp['owner_id'] = $ownerFilter;
     }
     if ($sortCol !== 'number' || $sortDir !== 'asc') {
         $qp['sort'] = $sortCol;
@@ -298,13 +347,16 @@ $buildAdminPageUrl = static function (int $targetPage) use ($searchQ, $statusFil
     return '/admin/index.php?' . http_build_query($qp) . '#manage-businesses';
 };
 
-$buildSortUrl = static function (string $col, string $dir) use ($searchQ, $statusFilter, $perPage): string {
+$buildSortUrl = static function (string $col, string $dir) use ($searchQ, $statusFilter, $ownerFilter, $perPage): string {
     $qp = ['per_page' => $perPage, 'page' => 1, 'sort' => $col, 'dir' => $dir];
     if ($searchQ !== '') {
         $qp['q'] = $searchQ;
     }
     if ($statusFilter !== '') {
         $qp['status'] = $statusFilter;
+    }
+    if ($ownerFilter > 0) {
+        $qp['owner_id'] = $ownerFilter;
     }
     return '/admin/index.php?' . http_build_query($qp) . '#manage-businesses';
 };
@@ -742,6 +794,18 @@ $buildSortUrl = static function (string $col, string $dir) use ($searchQ, $statu
             <input type="hidden" name="dir" value="<?= htmlspecialchars($sortDir, ENT_QUOTES, 'UTF-8') ?>">
           <?php endif; ?>
           <input type="search" name="q" value="<?= htmlspecialchars($searchQ, ENT_QUOTES, 'UTF-8') ?>" class="input-control" style="width:230px;" placeholder="Filter by name, URL, or city...">
+          <select name="owner_id" id="admin-filter-owner" data-testid="admin-filter-owner" class="select-control" style="width:auto;max-width:260px;" aria-label="Filter by registered owner or founder" onchange="this.form.submit()">
+            <option value="">All Owners / Founders</option>
+            <?php foreach ($ownerOptions as $oOpt):
+                $oOptId = (int)$oOpt['id'];
+                $oOptName = trim((string)($oOpt['full_name'] ?? ''));
+                $oOptEmail = (string)$oOpt['email'];
+                $oOptLabel = $oOptName !== '' ? "{$oOptName} ({$oOptEmail})" : $oOptEmail;
+                $oOptCnt = (int)$oOpt['biz_count'];
+            ?>
+              <option value="<?= $oOptId ?>" <?= $ownerFilter === $oOptId ? 'selected' : '' ?>><?= htmlspecialchars("{$oOptLabel} — {$oOptCnt}", ENT_QUOTES, 'UTF-8') ?></option>
+            <?php endforeach; ?>
+          </select>
           <select name="status" class="select-control" style="width:auto;">
             <option value="">All Statuses</option>
             <option value="approved" <?= $statusFilter === 'approved' ? 'selected' : '' ?>>Approved (Live)</option>
@@ -759,6 +823,9 @@ $buildSortUrl = static function (string $col, string $dir) use ($searchQ, $statu
             <?php endforeach; ?>
           </select>
           <button type="submit" class="btn btn-outline">Filter</button>
+          <?php if ($searchQ !== '' || $statusFilter !== '' || $ownerFilter > 0): ?>
+            <a href="/admin/index.php#manage-businesses" class="btn btn-outline" style="color:#6B7280;">Reset</a>
+          <?php endif; ?>
         </form>
       </div>
 
@@ -805,7 +872,14 @@ $buildSortUrl = static function (string $col, string $dir) use ($searchQ, $statu
                   ?>
                   <div style="margin-top:0.2rem;font-size:0.73rem;color:#065F46;overflow-wrap:anywhere;">
                     <?php if (!empty($linkedOwners)): ?>
-                      👤 Linked Owner: <strong><?= htmlspecialchars(implode(', ', array_column($linkedOwners, 'email')), ENT_QUOTES, 'UTF-8') ?></strong>
+                      👤 Linked Owner:
+                      <?php $loParts = []; foreach ($linkedOwners as $lo) {
+                          $loId = (int)$lo['id'];
+                          $loName = trim((string)($lo['full_name'] ?? ''));
+                          $loEmail = (string)$lo['email'];
+                          $loLabel = $loName !== '' ? "{$loName} ({$loEmail})" : $loEmail;
+                          $loParts[] = '<a href="/admin/index.php?owner_id=' . $loId . '#manage-businesses" style="color:#065F46;font-weight:700;text-decoration:underline;" title="Filter businesses registered by this owner">' . htmlspecialchars($loLabel, ENT_QUOTES, 'UTF-8') . '</a>';
+                      } echo implode(', ', $loParts); ?>
                     <?php elseif (!empty($b['owner_email'])): ?>
                       👤 Pre-Assigned Owner: <strong><?= htmlspecialchars((string)$b['owner_email'], ENT_QUOTES, 'UTF-8') ?></strong>
                     <?php else: ?>

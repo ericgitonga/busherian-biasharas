@@ -401,6 +401,11 @@ $currentUsersActionUrl = $buildUserPageUrl($userCurrentPage);
                             </span>
                           </div>
                         <?php endforeach; ?>
+                        <div style="margin-top:0.2rem;">
+                          <a href="/admin/index.php?owner_id=<?= $oid ?>#manage-businesses" data-testid="admin-user-view-businesses" style="font-size:0.76rem;color:#114B3E;font-weight:700;text-decoration:underline;">
+                            View all <?= count($ownerLinks) ?> listing<?= count($ownerLinks) === 1 ? '' : 's' ?> &rarr;
+                          </a>
+                        </div>
                       </div>
                     <?php endif; ?>
                   </td>

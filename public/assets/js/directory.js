@@ -21,6 +21,7 @@
     selectedSpecialtyId: '',
     selectedCountry: '',
     selectedCity: '',
+    selectedFounder: '',
     selectedSchool: '',
     openNow: false,
     hasPerk: false,
@@ -393,6 +394,13 @@
       if (state.selectedCity && String(b.city_county || '').toLowerCase() !== String(state.selectedCity).toLowerCase()) {
         return false;
       }
+      if (state.selectedFounder) {
+        const hasOptIn = b.founder_role === 'founder' || b.founder_role === 'co_founder';
+        const fName = String(b.founder_name || '').trim().toLowerCase();
+        if (!hasOptIn || !fName || fName !== String(state.selectedFounder).trim().toLowerCase()) {
+          return false;
+        }
+      }
       if (state.selectedSchool === 'AHS' && b.school_badge !== 'AHS' && b.school_badge !== 'BOTH') {
         return false;
       }
@@ -420,6 +428,7 @@
           b.specialty_name,
           b.secondary_sector_name,
           b.secondary_specialty_name,
+          ((b.founder_role === 'founder' || b.founder_role === 'co_founder') ? b.founder_name : ''),
           b.area_neighborhood,
           b.city_county,
           b.street_road,
@@ -460,6 +469,7 @@
     if (state.selectedSpecialtyId) params.set('specialty_id', state.selectedSpecialtyId);
     if (state.selectedCountry) params.set('country', state.selectedCountry);
     if (state.selectedCity) params.set('city_county', state.selectedCity);
+    if (state.selectedFounder) params.set('founder', state.selectedFounder);
     if (state.selectedSchool) params.set('school', state.selectedSchool);
     if (state.openNow) params.set('open_now', '1');
     if (state.hasPerk) params.set('has_perk', '1');
@@ -516,7 +526,7 @@
         state.businesses = Array.isArray(data.businesses) ? data.businesses : [];
         if (data.sort) state.activeSort = String(data.sort);
         syncSortSelect();
-        if (!state.searchQuery && !state.selectedSectorId && !state.selectedSpecialtyId && state.currentPage === 1 && state.businesses.length >= offlineCatalogCache.length) {
+        if (!state.searchQuery && !state.selectedSectorId && !state.selectedSpecialtyId && !state.selectedFounder && state.currentPage === 1 && state.businesses.length >= offlineCatalogCache.length) {
           offlineCatalogCache = state.businesses.slice();
         }
         const pag = (data.pagination && typeof data.pagination === 'object')
@@ -754,10 +764,10 @@
     const formattedFounderText = formatFounderAttributionText(biz, escapeHtml);
     if (formattedFounderText) {
       founderHtml = `
-        <div class="founder-attribution" data-testid="founder-attribution">
+        <button type="button" class="founder-attribution founder-attribution-btn" data-testid="founder-attribution" data-founder-name="${escapeHtml(biz.founder_name)}" title="View all listings by ${escapeHtml(biz.founder_name)}" onclick="event.stopPropagation(); filterByFounder(this.getAttribute('data-founder-name'))">
           <span>👤</span>
           <span>${formattedFounderText}</span>
-        </div>
+        </button>
       `;
     }
 
@@ -2121,8 +2131,12 @@
       const rawFounderText = formatFounderAttributionText(biz, null);
       if (rawFounderText) {
         founderText.textContent = rawFounderText;
+        founderBox.setAttribute('data-founder-name', String(biz.founder_name || ''));
+        founderBox.setAttribute('title', `View all listings by ${biz.founder_name || ''}`);
         founderBox.style.display = 'flex';
       } else {
+        founderBox.setAttribute('data-founder-name', '');
+        founderBox.removeAttribute('title');
         founderBox.style.display = 'none';
       }
     }
@@ -2842,6 +2856,7 @@
     if (state.selectedSectorId) count++;
     if (state.selectedCountry) count++;
     if (state.selectedCity) count++;
+    if (state.selectedFounder) count++;
     if (state.selectedSchool) count++;
     if (state.openNow) count++;
     if (state.hasPerk) count++;
@@ -2882,6 +2897,18 @@
       sectorSelect.value = state.selectedSectorId || '';
     }
 
+    const founderSelect = document.getElementById('sheet-filter-founder');
+    if (founderSelect) {
+      const targetFounderLower = String(state.selectedFounder || '').trim().toLowerCase();
+      let matchedVal = '';
+      Array.from(founderSelect.options).forEach(opt => {
+        if (targetFounderLower && String(opt.value || '').trim().toLowerCase() === targetFounderLower) {
+          matchedVal = opt.value;
+        }
+      });
+      founderSelect.value = matchedVal;
+    }
+
     const countrySelect = document.getElementById('sheet-filter-country');
     const citySelect = document.getElementById('sheet-filter-city');
     if (countrySelect) {
@@ -2917,6 +2944,7 @@
     state.selectedSpecialtyId = '';
     state.selectedCountry = '';
     state.selectedCity = '';
+    state.selectedFounder = '';
     state.selectedSchool = '';
     state.openNow = false;
     state.hasPerk = false;
@@ -2966,6 +2994,12 @@
     document.querySelectorAll('#sidebar-sector-nav .sector-nav-item').forEach(btn => {
       btn.classList.toggle('active', btn.getAttribute('data-sector-id') === '');
     });
+    document.querySelectorAll('#sidebar-founder-nav .founder-nav-item').forEach(btn => {
+      btn.classList.toggle('active', (btn.getAttribute('data-founder') || '') === '');
+    });
+    const sheetFounderReset = document.getElementById('sheet-filter-founder');
+    if (sheetFounderReset) sheetFounderReset.value = '';
+    updateFounderHeaderHint();
     document.querySelectorAll('#sidebar-school-nav .school-nav-item').forEach(btn => {
       btn.classList.toggle('active', (btn.getAttribute('data-school') || '') === '');
     });
@@ -3131,6 +3165,22 @@
 
         state.pagination.page = 1;
         fetchBusinesses().then(updateSheetApplyButtonText);
+      });
+    }
+
+    const sheetFounder = document.getElementById('sheet-filter-founder');
+    if (sheetFounder) {
+      sheetFounder.addEventListener('change', (e) => {
+        const fName = (e.target.value || '').trim();
+        state.selectedFounder = fName;
+        const fLower = fName.toLowerCase();
+        document.querySelectorAll('#sidebar-founder-nav .founder-nav-item').forEach(b => {
+          const bf = (b.getAttribute('data-founder') || '').trim().toLowerCase();
+          b.classList.toggle('active', bf === fLower);
+        });
+        updateFounderHeaderHint();
+        state.pagination.page = 1;
+        fetchBusinesses({ resetPage: true }).then(updateSheetApplyButtonText);
       });
     }
 
@@ -3413,6 +3463,68 @@
     }
   }
 
+  function toggleFounderCollapse(forceOpen) {
+    const nav = document.getElementById('sidebar-founder-nav');
+    const btn = document.getElementById('btn-toggle-founder-collapse');
+    if (!nav || !btn) return;
+    const isCurrentlyCollapsed = nav.classList.contains('collapsed');
+    const willOpen = typeof forceOpen === 'boolean' ? forceOpen : isCurrentlyCollapsed;
+    nav.classList.toggle('collapsed', !willOpen);
+    btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  }
+
+  function updateFounderHeaderHint() {
+    const hintEl = document.getElementById('founder-selected-hint');
+    if (!hintEl) return;
+    const fName = String(state.selectedFounder || '').trim();
+    if (!fName) {
+      hintEl.style.display = 'none';
+      hintEl.textContent = '';
+    } else {
+      hintEl.textContent = fName.length > 18 ? (fName.slice(0, 16) + '…') : fName;
+      hintEl.style.display = 'inline-block';
+    }
+  }
+
+  function syncFounderControls(founderName) {
+    const clean = String(founderName || '').trim();
+    const targetLower = clean.toLowerCase();
+    document.querySelectorAll('#sidebar-founder-nav .founder-nav-item').forEach(btn => {
+      const btnVal = String(btn.getAttribute('data-founder') || '').trim().toLowerCase();
+      btn.classList.toggle('active', btnVal === targetLower);
+    });
+    const sheetFounder = document.getElementById('sheet-filter-founder');
+    if (sheetFounder) {
+      let matchedVal = '';
+      Array.from(sheetFounder.options).forEach(opt => {
+        if (targetLower && String(opt.value || '').trim().toLowerCase() === targetLower) {
+          matchedVal = opt.value;
+        }
+      });
+      sheetFounder.value = matchedVal;
+    }
+    updateFounderHeaderHint();
+  }
+
+  function filterByFounder(founderName) {
+    const clean = String(founderName || '').trim();
+    state.selectedFounder = clean;
+    syncFounderControls(clean);
+    if (clean) {
+      toggleFounderCollapse(true);
+    }
+    state.currentPage = 1;
+    fetchBusinesses({ resetPage: true });
+  }
+
+  function filterByFounderFromDetail(founderName) {
+    const clean = String(founderName || '').trim();
+    if (!clean) return;
+    showDirectoryView();
+    filterByFounder(clean);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   function toggleMobileDrawer(open) {
     const sidebar = document.getElementById('filters-sidebar');
     const backdrop = document.getElementById('drawer-backdrop');
@@ -3497,7 +3609,10 @@
   window.toggleSidebarFilters = toggleSidebarFilters;
   window.toggleMobileDrawer = toggleMobileDrawer;
   window.toggleSectorCollapse = toggleSectorCollapse;
+  window.toggleFounderCollapse = toggleFounderCollapse;
   window.filterBySector = filterBySector;
+  window.filterByFounder = filterByFounder;
+  window.filterByFounderFromDetail = filterByFounderFromDetail;
   window.filterBySchool = filterBySchool;
   window.toggleQuickCheckbox = toggleQuickCheckbox;
   window.triggerNearMeLocation = triggerNearMeLocation;
@@ -4992,6 +5107,14 @@
       if (initSort !== (initialPagination && initialPagination.sort)) {
         needsInitialFetch = true;
       }
+    }
+
+    const initFounder = (initParams.get('founder') || '').trim();
+    if (initFounder) {
+      state.selectedFounder = initFounder;
+      syncFounderControls(initFounder);
+      toggleFounderCollapse(true);
+      needsInitialFetch = true;
     }
 
     const initCountry = (initParams.get('country') || '').trim();

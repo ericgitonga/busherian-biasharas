@@ -142,10 +142,10 @@ foreach ($rows as $r) {
         'description' => $r['description'],
         'school_badge' => $r['school_badge'],
         'logo_path' => !empty($r['logo_path']) ? (string)$r['logo_path'] : null,
-        'founder_role' => $r['founder_role'] ?? 'none',
-        'founder_name' => $r['founder_name'] ?? null,
-        'founder_school' => $r['founder_school'] ?? null,
-        'founder_year' => $r['founder_year'] ?? null,
+        'founder_role' => in_array($r['founder_role'] ?? 'none', ['founder', 'co_founder'], true) ? $r['founder_role'] : 'none',
+        'founder_name' => in_array($r['founder_role'] ?? 'none', ['founder', 'co_founder'], true) ? ($r['founder_name'] ?? null) : null,
+        'founder_school' => in_array($r['founder_role'] ?? 'none', ['founder', 'co_founder'], true) ? ($r['founder_school'] ?? null) : null,
+        'founder_year' => in_array($r['founder_role'] ?? 'none', ['founder', 'co_founder'], true) ? ($r['founder_year'] ?? null) : null,
         'sector_id' => (int)$r['sector_id'],
         'sector_name' => $r['sector_name'],
         'specialty_id' => (int)$r['specialty_id'],
@@ -219,6 +219,30 @@ $sectorCountsStmt = $pdo->query("
 $sectorCounts = [];
 while ($scRow = $sectorCountsStmt->fetch(PDO::FETCH_ASSOC)) {
     $sectorCounts[(int)$scRow['sector_id']] = (int)$scRow['cnt'];
+}
+
+// Pre-compute opted-in founder listing counts for left filter panel (#566, Kenya DPA 2019 ss. 28 & 29)
+$founderCountsStmt = $pdo->query("
+    SELECT
+        LOWER(TRIM(b.founder_name)) AS founder_key,
+        MIN(TRIM(b.founder_name)) AS founder_name,
+        COUNT(*) AS cnt
+    FROM businesses b
+    INNER JOIN categories sec ON sec.id = b.sector_id
+    INNER JOIN categories spec ON spec.id = b.specialty_id
+    WHERE b.status = 'approved'
+      AND b.founder_role IN ('founder', 'co_founder')
+      AND b.founder_name IS NOT NULL
+      AND TRIM(b.founder_name) != ''
+    GROUP BY LOWER(TRIM(b.founder_name))
+    ORDER BY LOWER(TRIM(b.founder_name)) ASC
+");
+$founderCounts = [];
+while ($fcRow = $founderCountsStmt->fetch(PDO::FETCH_ASSOC)) {
+    $founderCounts[] = [
+        'name' => (string)$fcRow['founder_name'],
+        'count' => (int)$fcRow['cnt'],
+    ];
 }
 
 // Canonical Business Profile routing & metadata (#376, #378)
@@ -398,6 +422,33 @@ $pageCanonicalPath = $requestedBiz
               <span class="sector-count"><?= $secCnt ?></span>
             </button>
           <?php endforeach; ?>
+        </div>
+      </div>
+
+      <!-- Founder Filter with Counts (Collapsible, Kenya DPA 2019 opt-in only #566) -->
+      <div class="filter-group">
+        <button type="button" class="filter-group-title filter-collapse-btn" id="btn-toggle-founder-collapse" data-testid="btn-toggle-founder-collapse" aria-expanded="false" aria-controls="sidebar-founder-nav" onclick="toggleFounderCollapse()">
+          <span style="display:inline-flex;align-items:center;gap:6px;">
+            <span>FOUNDER</span>
+            <span id="founder-selected-hint" class="sector-selected-hint" style="display:none;font-size:10px;text-transform:none;letter-spacing:normal;color:#114B3E;background:#E8F2EE;padding:1px 7px;border-radius:999px;font-weight:700;"></span>
+          </span>
+          <span class="collapse-arrow" id="founder-collapse-arrow" aria-hidden="true">▾</span>
+        </button>
+        <div class="sector-vertical-nav founder-vertical-nav collapsed" id="sidebar-founder-nav" data-testid="sidebar-founder-nav">
+          <button type="button" class="sector-nav-item founder-nav-item active" data-founder="" data-testid="founder-nav-all" onclick="filterByFounder('')">
+            <span>All founders</span>
+            <span class="sector-count"><?= $totalApprovedCount ?></span>
+          </button>
+          <?php if (empty($founderCounts)): ?>
+            <div class="founder-empty-hint" style="font-size:11.5px;color:#7E8D84;padding:6px 10px;">Only founders who opt in to public attribution appear here.</div>
+          <?php else: ?>
+            <?php foreach ($founderCounts as $fEntry): ?>
+              <button type="button" class="sector-nav-item founder-nav-item" data-founder="<?= htmlspecialchars($fEntry['name'], ENT_QUOTES, 'UTF-8') ?>" data-testid="founder-nav-item" onclick="filterByFounder(this.getAttribute('data-founder'))">
+                <span><?= htmlspecialchars($fEntry['name'], ENT_QUOTES, 'UTF-8') ?></span>
+                <span class="sector-count"><?= (int)$fEntry['count'] ?></span>
+              </button>
+            <?php endforeach; ?>
+          <?php endif; ?>
         </div>
       </div>
 
@@ -702,7 +753,7 @@ $pageCanonicalPath = $requestedBiz
           <?= $requestedBiz ? htmlspecialchars($requestedBiz['tagline'] ?: $requestedBiz['description'], ENT_QUOTES, 'UTF-8') : '' ?>
         </p>
 
-        <div class="founder-attribution" id="detail-founder" style="max-width:fit-content;margin-bottom:0;<?= ($requestedBiz && in_array($requestedBiz['founder_role'], ['founder', 'co_founder'], true)) ? '' : 'display:none;' ?>">
+        <button type="button" class="founder-attribution founder-attribution-btn" id="detail-founder" data-founder-name="<?= ($requestedBiz && !empty($requestedBiz['founder_name'])) ? htmlspecialchars((string)$requestedBiz['founder_name'], ENT_QUOTES, 'UTF-8') : '' ?>" title="<?= ($requestedBiz && !empty($requestedBiz['founder_name'])) ? ('View all listings by ' . htmlspecialchars((string)$requestedBiz['founder_name'], ENT_QUOTES, 'UTF-8')) : '' ?>" onclick="filterByFounderFromDetail(this.getAttribute('data-founder-name'))" style="max-width:fit-content;margin-bottom:0;<?= ($requestedBiz && in_array($requestedBiz['founder_role'], ['founder', 'co_founder'], true)) ? '' : 'display:none;' ?>">
           <span>👤</span>
           <span id="detail-founder-text">
             <?php if ($requestedBiz && in_array($requestedBiz['founder_role'], ['founder', 'co_founder'], true)): ?>
@@ -720,7 +771,7 @@ $pageCanonicalPath = $requestedBiz
               <?= htmlspecialchars($fPrefix, ENT_QUOTES, 'UTF-8') . htmlspecialchars((string)$requestedBiz['founder_name'], ENT_QUOTES, 'UTF-8') . $fMetaStr ?>
             <?php endif; ?>
           </span>
-        </div>
+        </button>
 
         <div class="detail-chips-row">
           <span class="detail-chip status-on" id="detail-hours-chip" style="display:none;"></span>
@@ -1222,6 +1273,17 @@ $pageCanonicalPath = $requestedBiz
         </select>
       </div>
 
+      <!-- Section 2b: Founder (Opt-in public attributions only #566) -->
+      <div class="sheet-section">
+        <div class="sheet-section-title">FOUNDER</div>
+        <select id="sheet-filter-founder" data-testid="sheet-filter-founder" class="sheet-select" aria-label="Filter by Founder">
+          <option value="">All Founders (<?= $totalApprovedCount ?>)</option>
+          <?php foreach ($founderCounts as $fEntry): ?>
+            <option value="<?= htmlspecialchars($fEntry['name'], ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($fEntry['name'], ENT_QUOTES, 'UTF-8') ?> (<?= (int)$fEntry['count'] ?>)</option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+
       <!-- Section 3: Location -->
       <div class="sheet-section">
         <div class="sheet-section-title">LOCATION</div>
@@ -1260,6 +1322,7 @@ $pageCanonicalPath = $requestedBiz
 
   <script>
     window.INITIAL_SECTORS = <?= bbiz_json_for_html_script($taxonomyTree) ?>;
+    window.INITIAL_FOUNDERS = <?= bbiz_json_for_html_script($founderCounts) ?>;
     window.PLACE_HIERARCHY = <?= bbiz_json_for_html_script($placeHierarchy) ?>;
     window.PLACE_UNIT_LABELS = <?= bbiz_json_for_html_script(LocationEngine::getPlaceUnitLabels()) ?>;
     window.INITIAL_BUSINESSES = <?= bbiz_json_for_html_script($initialBusinesses) ?>;
