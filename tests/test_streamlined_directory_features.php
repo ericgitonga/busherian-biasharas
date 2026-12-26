@@ -957,5 +957,148 @@ testAssert(str_contains($adminUsersSource, 'name="user_q"') && str_contains($adm
 testAssert(str_contains($adminUsersSource, 'name="admin_action" value="revoke_owner_sessions"'), 'admin/users.php implements revoke_owner_sessions admin action (#485)');
 testAssert(str_contains($adminUsersSource, 'data-testid="revoke-owner-sessions-btn"'), 'admin/users.php provides revoke-owner-sessions-btn in users table (#485)');
 
+// =========================================================================
+// #565 / #566 / #567: Founder Filter (Public Opt-In) & Owner Filter (Admin)
+// =========================================================================
+// Seed 1 opted-in founder with 3 approved listings + 1 non-opted-in owner with full_name
+$catSecId = (int)$pdo->query("SELECT id FROM categories WHERE parent_id IS NULL AND status = 'approved' ORDER BY id ASC LIMIT 1")->fetchColumn();
+$catSpecId = (int)$pdo->query("SELECT id FROM categories WHERE parent_id = {$catSecId} AND status = 'approved' ORDER BY id ASC LIMIT 1")->fetchColumn();
+$defaultHours = json_encode([
+    'mon' => ['open' => '08:00', 'close' => '17:00', 'closed' => false],
+    'tue' => ['open' => '08:00', 'close' => '17:00', 'closed' => false],
+    'wed' => ['open' => '08:00', 'close' => '17:00', 'closed' => false],
+    'thu' => ['open' => '08:00', 'close' => '17:00', 'closed' => false],
+    'fri' => ['open' => '08:00', 'close' => '17:00', 'closed' => false],
+    'sat' => ['open' => '09:00', 'close' => '13:00', 'closed' => false],
+    'sun' => ['open' => '00:00', 'close' => '00:00', 'closed' => true],
+]);
+$pdo->prepare("
+    INSERT INTO business_owners (email, full_name, created_at, last_login_at)
+    VALUES ('optedin.founder@example.com', 'Richard Kiundi', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+           ('private.owner@example.com', 'Zqxwvk Confidential', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+")->execute();
+$optedOwnerId = (int)$pdo->query("SELECT id FROM business_owners WHERE email = 'optedin.founder@example.com'")->fetchColumn();
+$privateOwnerId = (int)$pdo->query("SELECT id FROM business_owners WHERE email = 'private.owner@example.com'")->fetchColumn();
+
+$insBiz = $pdo->prepare("
+    INSERT INTO businesses (
+        business_id, business_number, name, slug, tagline, description,
+        school_badge, founder_role, founder_name, founder_school, founder_year,
+        sector_id, specialty_id, service_mode, country, city_county,
+        operating_hours_json, phone_primary, owner_email, status
+    ) VALUES (
+        :bid, :bnum, :nm, :slug, :tag, :desc,
+        'AHS', :frole, :fname, :fschool, :fyear,
+        :sec, :spec, 'physical', 'Kenya', 'Nairobi',
+        :hrs, '+254700000100', :oem, 'approved'
+    )
+");
+for ($i = 1; $i <= 3; $i++) {
+    $insBiz->execute([
+        ':bid' => "BB-TEST-FND-00{$i}",
+        ':bnum' => 9500 + $i,
+        ':nm' => "Kiundi Venture {$i}",
+        ':slug' => "kiundi-venture-test-{$i}",
+        ':tag' => "Venture {$i} tagline",
+        ':desc' => "Venture {$i} description",
+        ':frole' => $i === 3 ? 'co_founder' : 'founder',
+        ':fname' => $i === 2 ? 'richard kiundi' : 'Richard Kiundi',
+        ':fschool' => 'AHS',
+        ':fyear' => '1999',
+        ':sec' => $catSecId,
+        ':spec' => $catSpecId,
+        ':hrs' => $defaultHours,
+        ':oem' => 'optedin.founder@example.com',
+    ]);
+    $newBid = (int)$pdo->lastInsertId();
+    $pdo->prepare("INSERT INTO business_owner_links (owner_id, business_id, linked_via) VALUES (:oid, :bid, 'owner_created')")
+        ->execute([':oid' => $optedOwnerId, ':bid' => $newBid]);
+}
+// Private owner listing with founder_role = 'none' (MUST NOT leak into public founder filter)
+$insBiz->execute([
+    ':bid' => 'BB-TEST-PRIV-001',
+    ':bnum' => 9510,
+    ':nm' => 'Private Owner Venture',
+    ':slug' => 'private-owner-venture-test',
+    ':tag' => 'Private tagline',
+    ':desc' => 'Private description',
+    ':frole' => 'none',
+    ':fname' => 'Zqxwvk Confidential',
+    ':fschool' => null,
+    ':fyear' => null,
+    ':sec' => $catSecId,
+    ':spec' => $catSpecId,
+    ':hrs' => $defaultHours,
+    ':oem' => 'private.owner@example.com',
+]);
+$privBid = (int)$pdo->lastInsertId();
+$pdo->prepare("INSERT INTO business_owner_links (owner_id, business_id, linked_via) VALUES (:oid, :bid, 'owner_created')")
+    ->execute([':oid' => $privateOwnerId, ':bid' => $privBid]);
+
+// Public index SSR checks (#566)
+ob_start();
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['REQUEST_URI'] = '/';
+$_GET = [];
+require dirname(__DIR__) . '/public/index.php';
+$founderIndexHtml = (string)ob_get_clean();
+testAssert(str_contains($founderIndexHtml, 'id="btn-toggle-founder-collapse"'), 'index.php contains collapsible Founder filter toggle (#566)');
+testAssert(str_contains($founderIndexHtml, 'id="sidebar-founder-nav"'), 'index.php contains #sidebar-founder-nav (#566)');
+testAssert(str_contains($founderIndexHtml, 'id="sheet-filter-founder"'), 'index.php contains #sheet-filter-founder in mobile filter sheet (#566)');
+testAssert(str_contains($founderIndexHtml, 'window.INITIAL_FOUNDERS'), 'index.php exports window.INITIAL_FOUNDERS (#566)');
+testAssert(str_contains($founderIndexHtml, 'data-founder="Richard Kiundi"') || str_contains($founderIndexHtml, 'data-founder="richard kiundi"'), 'index.php lists opted-in founder in sidebar (#566)');
+testAssert(preg_match('/data-founder="[^"]*kiundi[^"]*"[^>]*>.*?<span class="sector-count">3<\/span>/is', $founderIndexHtml) === 1, 'index.php groups opted-in founder case-insensitively with count 3 (#566)');
+testAssert(!str_contains($founderIndexHtml, 'Zqxwvk Confidential'), 'index.php NEVER leaks non-opted-in founder/owner name in public directory (#566 DPA)');
+
+// Verify public API ?founder= endpoint via subprocess (since businesses.php emits headers and exits)
+$apiRunner = static function (array $getParams) use ($tempSqlite): array {
+    $envPrefix = 'APP_ENV=testing DB_DRIVER=sqlite DB_SQLITE_PATH=' . escapeshellarg($tempSqlite) . ' SIMULATE_EMAILS=yes';
+    $code = '$_SERVER["REQUEST_METHOD"]="GET"; $_SERVER["REMOTE_ADDR"]="127.0.0.1"; $_GET=' . var_export($getParams, true) . '; require ' . var_export(dirname(__DIR__) . '/public/api/businesses.php', true) . ';';
+    $out = shell_exec($envPrefix . ' php -r ' . escapeshellarg($code));
+    return json_decode((string)$out, true) ?: [];
+};
+$optedApi = $apiRunner(['founder' => '  RICHARD KIUNDI  ']);
+testAssert(($optedApi['status'] ?? '') === 'ok' && (int)($optedApi['total_count'] ?? -1) === 3, 'api/businesses.php?founder= returns all 3 opted-in listings case-insensitively (#566)');
+$privApi = $apiRunner(['founder' => 'Zqxwvk Confidential']);
+testAssert(($privApi['status'] ?? '') === 'ok' && (int)($privApi['total_count'] ?? -1) === 0, 'api/businesses.php?founder= NEVER returns listings where founder_role=none (#566 DPA)');
+$searchOpted = $apiRunner(['q' => 'Richard Kiundi']);
+testAssert(($searchOpted['status'] ?? '') === 'ok' && (int)($searchOpted['total_count'] ?? -1) === 3, 'api/businesses.php?q= matches opted-in founder_name (#566)');
+$searchPriv = $apiRunner(['q' => 'Zqxwvk Confidential']);
+testAssert(($searchPriv['status'] ?? '') === 'ok' && (int)($searchPriv['total_count'] ?? -1) === 0, 'api/businesses.php?q= NEVER matches non-opted-in founder_name (#566 DPA)');
+$allApi = $apiRunner(['per_page' => 100]);
+$privRow = array_values(array_filter($allApi['businesses'] ?? [], static fn(array $b): bool => ($b['slug'] ?? '') === 'private-owner-venture-test'));
+testAssert(count($privRow) === 1 && $privRow[0]['founder_name'] === null && $privRow[0]['founder_school'] === null && $privRow[0]['founder_year'] === null, 'api/businesses.php nulls founder fields when founder_role=none (#566 DPA)');
+
+// Verify open_now=1 combined with founder= executes cleanly
+$optedOpen = $apiRunner(['founder' => 'Richard Kiundi', 'open_now' => '1']);
+testAssert(($optedOpen['status'] ?? '') === 'ok' && is_array($optedOpen['businesses'] ?? null), 'api/businesses.php?founder=&open_now=1 runs cleanly without SQL errors (#566)');
+
+// Admin console source & query checks (#567)
+testAssert(str_contains($adminIndexSource, 'id="admin-filter-owner"') && str_contains($adminIndexSource, 'data-testid="admin-filter-owner"'), 'admin/index.php renders #admin-filter-owner dropdown (#567)');
+testAssert(str_contains($adminIndexSource, 'owner_filter_id') && str_contains($adminIndexSource, 'owner_filter_email'), 'admin/index.php filters by distinct owner_id and owner_email placeholders (#567)');
+testAssert(str_contains($adminUsersSource, 'data-testid="admin-user-view-businesses"'), 'admin/users.php renders View all listings cross-link (#567)');
+
+// Verify admin owner options & filter SQL returns ALL businesses including non-opted-in
+$ownerOptsStmt = $pdo->query("
+    SELECT o.id, o.full_name, o.email, COUNT(DISTINCT b.id) AS biz_count
+    FROM business_owners o
+    INNER JOIN businesses b
+      ON EXISTS (SELECT 1 FROM business_owner_links bol WHERE bol.owner_id = o.id AND bol.business_id = b.id)
+         OR (b.owner_email IS NOT NULL AND b.owner_email != '' AND LOWER(TRIM(b.owner_email)) = LOWER(TRIM(o.email)))
+    GROUP BY o.id, o.full_name, o.email
+    ORDER BY LOWER(COALESCE(NULLIF(TRIM(o.full_name), ''), o.email)) ASC
+");
+$ownerOptsMap = [];
+foreach ($ownerOptsStmt->fetchAll(PDO::FETCH_ASSOC) as $oo) {
+    $ownerOptsMap[(int)$oo['id']] = (int)$oo['biz_count'];
+}
+testAssert(($ownerOptsMap[$optedOwnerId] ?? 0) === 3, 'Admin owner filter query counts 3 listings for opted-in owner (#567)');
+testAssert(($ownerOptsMap[$privateOwnerId] ?? 0) === 1, 'Admin owner filter query counts 1 listing for non-opted-in owner (#567)');
+
+// Verify CSS & JS hooks (#566)
+testAssert(str_contains($cssSrc, '.founder-attribution-btn'), 'app.css styles clickable .founder-attribution-btn (#566)');
+testAssert(str_contains($jsSrc, 'filterByFounder') && str_contains($jsSrc, 'toggleFounderCollapse') && str_contains($jsSrc, 'filterByFounderFromDetail'), 'directory.js exposes founder filter helpers (#566)');
+testAssert(str_contains($jsSrc, "params.set('founder'"), 'directory.js sends founder parameter to /api/businesses.php (#566)');
+
 echo "All Streamlined Directory & Profile feature tests PASSED!\n";
 
